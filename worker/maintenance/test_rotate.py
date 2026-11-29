@@ -22,7 +22,7 @@ class PlanTest(unittest.TestCase):
 
     def test_trim_stops_at_low_watermark_and_dry_run_matches(self):
         from rotate import HIGH, LOW, trim
-        groups = [([], 1, key, [{'Key': key, 'Size': 850_000_000}]) for key in ('a', 'b', 'c')]
+        groups = [([], 1, key, [{'Key': key, 'Size': 350_000_000}]) for key in ('a', 'b', 'c')]
         removed = []
         result = trim(HIGH, groups, lambda _, versions: removed.append(versions[0]['Key']))
         self.assertEqual(result, LOW - 200_000_000)

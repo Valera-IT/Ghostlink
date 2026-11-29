@@ -9,7 +9,7 @@ import re
 import tomllib
 
 HIGH = 9_500_000_000
-LOW = 8_000_000_000
+LOW = 9_000_000_000
 MEDIA = re.compile(r"([a-z0-9-]+)/([A-Za-z0-9_-]{1,128})/[A-Za-z0-9_-]{1,128}/[0-9a-z]+-[0-9a-f]{16}\.(?:jpg|m4a|mp4)")
 
 
