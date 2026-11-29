@@ -113,6 +113,7 @@ class ReplyToDto(
  * Фото в сообщении: ключи файлов в хранилище медиа и размеры. Числа — Long: GitLive на iOS пишет их дробными,
  * поэтому правила проверяют `is number`, а не `is int`.
  */
+@Suppress("LongParameterList")
 @Serializable
 class AttachmentDto(
     val type: String = "",
