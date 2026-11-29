@@ -123,7 +123,17 @@ class PhotoSender(
                             )
                         },
                         onProgress = { progress ->
-                            pending.update { list -> list.map { if (it.photo.id == photo.id) Pending(it.photo.copy(progress = progress), it.sender, it.replyTo, it.timer) else it } }
+                            pending.update { list ->
+                                list.map {
+                                    if (it.photo.id ==
+                                        photo.id
+                                    ) {
+                                        Pending(it.photo.copy(progress = progress), it.sender, it.replyTo, it.timer)
+                                    } else {
+                                        it
+                                    }
+                                }
+                            }
                         },
                     )
                 } catch (_: GhostlinkError) {
@@ -152,7 +162,15 @@ class PhotoSender(
         failed: Boolean,
     ) {
         pending.update { list ->
-            list.map { if (it.photo.id == id) Pending(it.photo.copy(failed = failed, progress = null), it.sender, it.replyTo, it.timer) else it }
+            list.map {
+                if (it.photo.id ==
+                    id
+                ) {
+                    Pending(it.photo.copy(failed = failed, progress = null), it.sender, it.replyTo, it.timer)
+                } else {
+                    it
+                }
+            }
         }
     }
 }

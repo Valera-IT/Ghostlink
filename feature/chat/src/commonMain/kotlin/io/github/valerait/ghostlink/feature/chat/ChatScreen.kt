@@ -136,6 +136,7 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
+@Suppress("CyclomaticComplexMethod") // The screen coordinates independent chat interactions.
 @Composable
 fun ChatScreen(
     onBack: () -> Unit,
@@ -230,9 +231,13 @@ fun ChatScreen(
                     RecordingControls(
                         onAttach = { viewModel.onAction(ChatAction.AttachPhoto(it)) },
                         onPickPhoto = pickPhoto,
-                        onCall = state.partner?.takeIf { state.group == null && onCall != null }?.let { partner ->
-                            { onCall?.invoke(state.chatId.value, partner.id.value, partner.name); Unit }
-                        },
+                        onCall =
+                            state.partner?.takeIf { state.group == null && onCall != null }?.let { partner ->
+                                {
+                                    onCall?.invoke(state.chatId.value, partner.id.value, partner.name)
+                                    Unit
+                                }
+                            },
                         onFailed = { scope.launch { snackbar.showSnackbar(recordingFailed) } },
                     )
                 }

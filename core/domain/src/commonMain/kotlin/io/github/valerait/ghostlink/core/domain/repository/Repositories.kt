@@ -289,11 +289,18 @@ interface MediaStore {
         key: MediaKey,
     ): ByteArray
 
-    suspend fun uploadWithProgress(chatId: ChatId, files: List<ByteArray>, contentTypes: List<String>, onProgress: (Float) -> Unit): List<MediaKey> =
-        upload(chatId, files, contentTypes)
+    suspend fun uploadWithProgress(
+        chatId: ChatId,
+        files: List<ByteArray>,
+        contentTypes: List<String>,
+        onProgress: (Float) -> Unit,
+    ): List<MediaKey> = upload(chatId, files, contentTypes)
 
-    suspend fun downloadWithProgress(chatId: ChatId, key: MediaKey, onProgress: (Float) -> Unit): ByteArray =
-        download(chatId, key)
+    suspend fun downloadWithProgress(
+        chatId: ChatId,
+        key: MediaKey,
+        onProgress: (Float) -> Unit,
+    ): ByteArray = download(chatId, key)
 
     companion object {
         /** Совпадают с ограничениями Worker (worker/src/index.js). */

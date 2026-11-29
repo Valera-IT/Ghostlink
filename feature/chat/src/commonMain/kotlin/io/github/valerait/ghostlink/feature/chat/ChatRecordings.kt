@@ -22,9 +22,9 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -73,8 +73,8 @@ import io.github.valerait.ghostlink.core.ui.resources.chat_record_play
 import io.github.valerait.ghostlink.core.ui.resources.chat_record_progress
 import io.github.valerait.ghostlink.core.ui.resources.chat_record_unavailable
 import io.github.valerait.ghostlink.core.ui.resources.chat_video
-import io.github.valerait.ghostlink.core.ui.resources.chat_video_gallery
 import io.github.valerait.ghostlink.core.ui.resources.chat_video_camera
+import io.github.valerait.ghostlink.core.ui.resources.chat_video_gallery
 import io.github.valerait.ghostlink.core.ui.resources.chat_voice
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -162,8 +162,14 @@ internal fun RecordingControls(
             Box {
                 IconButton(onClick = { videoMenu = true }) { Icon(Icons.Default.Videocam, stringResource(Res.string.chat_video)) }
                 DropdownMenu(expanded = videoMenu, onDismissRequest = { videoMenu = false }) {
-                    DropdownMenuItem(text = { Text(stringResource(Res.string.chat_video_camera)) }, onClick = { videoMenu = false; video() })
-                    DropdownMenuItem(text = { Text(stringResource(Res.string.chat_video_gallery)) }, onClick = { videoMenu = false; gallery() })
+                    DropdownMenuItem(text = { Text(stringResource(Res.string.chat_video_camera)) }, onClick = {
+                        videoMenu = false
+                        video()
+                    })
+                    DropdownMenuItem(text = { Text(stringResource(Res.string.chat_video_gallery)) }, onClick = {
+                        videoMenu = false
+                        gallery()
+                    })
                 }
             }
         }
@@ -209,7 +215,11 @@ internal fun RecordingMessage(
                 progress = null
                 failed = false
                 try {
-                    if (bytes == null) bytes = media.downloadWithProgress(chatId, attachment.key) { value -> scope.launch { progress = value } }
+                    if (bytes ==
+                        null
+                    ) {
+                        bytes = media.downloadWithProgress(chatId, attachment.key) { value -> scope.launch { progress = value } }
+                    }
                     if (attachment.type == "video") {
                         AudioPlayback.pause()
                         activeVideo = attachment.key
@@ -248,8 +258,11 @@ internal fun RecordingMessage(
                         Icon(Icons.Default.PlayArrow, stringResource(Res.string.chat_record_play))
                     }
                 }
-                if (loading && progress != null) Text(mediaTransferLabel(progress!!, attachment.size))
-                else VoiceWaveform(attachment.waveform, Modifier.weight(1f).height(32.dp))
+                if (loading && progress != null) {
+                    Text(mediaTransferLabel(progress!!, attachment.size))
+                } else {
+                    VoiceWaveform(attachment.waveform, Modifier.weight(1f).height(32.dp))
+                }
                 Text(recordingDuration(attachment.duration), style = MaterialTheme.typography.labelSmall)
             }
         }
@@ -380,9 +393,21 @@ private fun VideoMessageBody(
             }
         }
         if (loading) {
-            if (progress == null) CircularProgressIndicator(Modifier.size(32.dp))
-            else Surface(color = androidx.compose.ui.graphics.Color.Black.copy(alpha = .7f), shape = CircleShape) {
-                Text(mediaTransferLabel(progress, attachment.size), color = androidx.compose.ui.graphics.Color.White, modifier = Modifier.padding(8.dp))
+            if (progress == null) {
+                CircularProgressIndicator(Modifier.size(32.dp))
+            } else {
+                Surface(
+                    color =
+                        androidx.compose.ui.graphics.Color.Black
+                            .copy(alpha = .7f),
+                    shape = CircleShape,
+                ) {
+                    Text(
+                        mediaTransferLabel(progress, attachment.size),
+                        color = androidx.compose.ui.graphics.Color.White,
+                        modifier = Modifier.padding(8.dp),
+                    )
+                }
             }
         }
     }
@@ -396,9 +421,14 @@ private fun VideoMessageBody(
     }
 }
 
-internal fun mediaTransferLabel(progress: Float, total: Int): String {
+@Suppress("MagicNumber") // Binary units and one decimal digit.
+internal fun mediaTransferLabel(
+    progress: Float,
+    total: Int,
+): String {
     val unit = if (total >= 1024 * 1024) 1024 * 1024 else 1024
     val suffix = if (unit == 1024) "КБ" else "МБ"
+
     fun amount(bytes: Long): String {
         val tenths = (bytes * 10 / unit).coerceAtLeast(0)
         return "${tenths / 10},${tenths % 10}"

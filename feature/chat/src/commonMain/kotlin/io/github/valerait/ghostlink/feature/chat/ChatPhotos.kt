@@ -25,10 +25,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,8 +61,8 @@ import io.github.valerait.ghostlink.core.ui.resources.chat_photo_source
 import io.github.valerait.ghostlink.core.ui.resources.chat_photo_unavailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.decodeToImageBitmap
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -197,7 +197,9 @@ internal fun ChatPhoto(
             Surface(color = Color.Black.copy(alpha = .7f), shape = CircleShape) {
                 Text("${(progress!! * 100).toInt()}%", color = Color.White, modifier = Modifier.padding(6.dp))
             }
-        } else if (image == null && shown != null && !failed) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+        } else if (image == null && shown != null && !failed) {
+            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+        }
     }
 }
 

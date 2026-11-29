@@ -119,9 +119,16 @@ internal fun OutgoingPhotoBubble(
                         )
                     }
                     if (!photo.failed) {
-                        if (photo.progress == null) CircularProgressIndicator(Modifier.size(32.dp), color = Color.White, strokeWidth = 3.dp)
-                        else Surface(color = Color.Black.copy(alpha = .7f), shape = PHOTO_SHAPE) {
-                            Text(mediaTransferLabel(photo.progress ?: 0f, photo.draft.photo.size + photo.draft.thumbnail.size), color = Color.White, modifier = Modifier.padding(8.dp))
+                        if (photo.progress == null) {
+                            CircularProgressIndicator(Modifier.size(32.dp), color = Color.White, strokeWidth = 3.dp)
+                        } else {
+                            Surface(color = Color.Black.copy(alpha = .7f), shape = PHOTO_SHAPE) {
+                                Text(
+                                    mediaTransferLabel(photo.progress ?: 0f, photo.draft.photo.size + photo.draft.thumbnail.size),
+                                    color = Color.White,
+                                    modifier = Modifier.padding(8.dp),
+                                )
+                            }
                         }
                     }
                 }

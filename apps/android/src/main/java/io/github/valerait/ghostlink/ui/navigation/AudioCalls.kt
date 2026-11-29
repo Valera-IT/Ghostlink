@@ -5,9 +5,9 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioManager
-import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
@@ -18,7 +18,16 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
@@ -26,16 +35,8 @@ import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -44,10 +45,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
-import io.github.valerait.ghostlink.core.ui.Avatar
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentReference
@@ -55,13 +64,14 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
-import java.util.UUID
-import androidx.compose.runtime.rememberCoroutineScope
+import io.github.valerait.ghostlink.core.ui.Avatar
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
-import kotlinx.coroutines.delay
 import org.json.JSONObject
+import java.util.UUID
 
+@Suppress("MagicNumber") // Ringing expires after 30 seconds.
 private class AudioCall(
     val ref: DocumentReference,
     val chat: String,
@@ -81,6 +91,7 @@ private class AudioCall(
     var engine: WebView? = null
     var closed = false
 
+    @Suppress("ComplexCondition") // Only the owner of an accepted call may delete it.
     fun close(signal: Boolean) {
         if (closed) return
         closed = true
@@ -90,15 +101,20 @@ private class AudioCall(
         if (signal && published) {
             ref.firestore.runTransaction { tx ->
                 val current = tx.get(ref)
-                if (current.exists() && (offer == null || current.getString("state") == "ringing" ||
-                        current.getString("device") == device)
-                ) tx.delete(ref)
+                if (current.exists() && (
+                        offer == null || current.getString("state") == "ringing" ||
+                            current.getString("device") == device
+                    )
+                ) {
+                    tx.delete(ref)
+                }
                 Unit
             }
         }
     }
 }
 
+@Suppress("CyclomaticComplexMethod", "ReturnCount", "LoopWithTooManyJumpStatements") // Coordinates signaling, permissions and call UI.
 @Composable
 internal fun rememberAudioCalls(): ((String, String, String) -> Unit)? {
     val scope = rememberCoroutineScope()
@@ -108,7 +124,11 @@ internal fun rememberAudioCalls(): ((String, String, String) -> Unit)? {
     val db = FirebaseFirestore.getInstance()
     var active by remember(uid) { mutableStateOf<AudioCall?>(null) }
 
-    fun end(call: AudioCall, signal: Boolean, reason: String? = null) {
+    fun end(
+        call: AudioCall,
+        signal: Boolean,
+        reason: String? = null,
+    ) {
         if (active !== call) return
         call.close(signal)
         active = null
@@ -116,19 +136,28 @@ internal fun rememberAudioCalls(): ((String, String, String) -> Unit)? {
     }
 
     DisposableEffect(uid) {
-        val incoming = db.collection("calls").whereEqualTo("callee", uid).whereEqualTo("state", "ringing")
-            .addSnapshotListener(MetadataChanges.INCLUDE) { result, _ ->
-                if (active != null || result == null || result.metadata.isFromCache) return@addSnapshotListener
-                for (doc in result.documents) {
-                    val expires = (doc.getTimestamp("created")?.toDate()?.time ?: continue) + 30_000
-                    if (expires <= System.currentTimeMillis()) continue
-                    val peer = doc.getString("caller") ?: continue
-                    val call = AudioCall(doc.reference, doc.getString("chat") ?: continue, peer, doc.getString("offer") ?: continue, expires)
-                    active = call
-                    db.collection("users").document(peer).get().addOnSuccessListener { call.name = it.getString("name") ?: peer; call.avatarVersion = it.getLong("avatarVersion") }
-                    break
+        val incoming =
+            db
+                .collection("calls")
+                .whereEqualTo("callee", uid)
+                .whereEqualTo("state", "ringing")
+                .addSnapshotListener(MetadataChanges.INCLUDE) { result, _ ->
+                    if (active != null || result == null || result.metadata.isFromCache) return@addSnapshotListener
+                    for (doc in result.documents) {
+                        val expires = (doc.getTimestamp("created")?.toDate()?.time ?: continue) + 30_000
+                        if (expires <= System.currentTimeMillis()) continue
+                        val peer = doc.getString("caller") ?: continue
+                        val call =
+                            AudioCall(doc.reference, doc.getString("chat") ?: continue, peer, doc.getString("offer") ?: continue, expires)
+                        active = call
+                        db.collection("users").document(peer).get().addOnSuccessListener {
+                            call.name = it.getString("name") ?: peer
+                            call.avatarVersion =
+                                it.getLong("avatarVersion")
+                        }
+                        break
+                    }
                 }
-            }
         onDispose {
             incoming.remove()
             active?.close(true)
@@ -138,66 +167,95 @@ internal fun rememberAudioCalls(): ((String, String, String) -> Unit)? {
     active?.let { call ->
         key(call.ref.id) {
             fun fail() = end(call, true, "Не удалось установить соединение")
+
             fun listen() {
-                call.listener = call.ref.addSnapshotListener(MetadataChanges.INCLUDE) { doc, error ->
-                    if (call.closed) return@addSnapshotListener
-                    when {
-                        error != null -> end(call, false, "Вызов завершён")
-                        doc == null || doc.metadata.isFromCache || doc.metadata.hasPendingWrites() -> Unit
-                        !doc.exists() -> end(call, false)
-                        doc.getString("state") == "accepted" && !call.accepted -> {
-                            if (call.offer != null && doc.getString("device") != call.device) {
+                call.listener =
+                    call.ref.addSnapshotListener(MetadataChanges.INCLUDE) { doc, error ->
+                        if (call.closed) return@addSnapshotListener
+                        when {
+                            error != null -> {
+                                end(call, false, "Вызов завершён")
+                            }
+
+                            doc == null || doc.metadata.isFromCache || doc.metadata.hasPendingWrites() -> {
+                                Unit
+                            }
+
+                            !doc.exists() -> {
                                 end(call, false)
-                            } else {
-                                call.accepted = true
-                                if (call.offer == null) {
-                                    call.engine?.evaluateJavascript("answer(" + JSONObject.quote(doc.getString("answer")) + ")", null)
+                            }
+
+                            doc.getString("state") == "accepted" && !call.accepted -> {
+                                if (call.offer != null && doc.getString("device") != call.device) {
+                                    end(call, false)
+                                } else {
+                                    call.accepted = true
+                                    if (call.offer == null) {
+                                        call.engine?.evaluateJavascript("answer(" + JSONObject.quote(doc.getString("answer")) + ")", null)
+                                    }
                                 }
                             }
                         }
                     }
-                }
             }
+
             fun start() {
                 if (call.started || call.closed) return
                 call.started = true
                 scope.launch {
                     val servers = CallWorker.iceServers(call.chat)
                     if (call.closed) return@launch
-                    call.engine = audioEngine(context, call.offer, servers, { sdp ->
-                        if (!call.closed) {
-                            if (call.muted) call.engine?.evaluateJavascript("mute(true)", null)
-                            if (call.offer == null) {
-                                call.published = true
-                                call.ref.set(mapOf("chat" to call.chat, "caller" to uid, "callee" to call.peer,
-                                    "created" to FieldValue.serverTimestamp(), "state" to "ringing", "offer" to sdp))
-                                    .addOnSuccessListener {
-                                        if (call.closed) {
-                                            call.ref.delete()
-                                        } else {
-                                            listen()
-                                            scope.launch { CallWorker.invite(call.chat, call.ref.id) }
-                                        }
-                                    }.addOnFailureListener { fail() }
-                            } else {
-                                call.ref.update(mapOf("state" to "accepted", "device" to call.device, "answer" to sdp))
-                                    .addOnFailureListener { end(call, false, "Вызов уже недоступен") }
+                    call.engine =
+                        audioEngine(context, call.offer, servers, { sdp ->
+                            if (!call.closed) {
+                                if (call.muted) call.engine?.evaluateJavascript("mute(true)", null)
+                                if (call.offer == null) {
+                                    call.published = true
+                                    call.ref
+                                        .set(
+                                            mapOf(
+                                                "chat" to call.chat,
+                                                "caller" to uid,
+                                                "callee" to call.peer,
+                                                "created" to FieldValue.serverTimestamp(),
+                                                "state" to "ringing",
+                                                "offer" to sdp,
+                                            ),
+                                        ).addOnSuccessListener {
+                                            if (call.closed) {
+                                                call.ref.delete()
+                                            } else {
+                                                listen()
+                                                scope.launch { CallWorker.invite(call.chat, call.ref.id) }
+                                            }
+                                        }.addOnFailureListener { fail() }
+                                } else {
+                                    call.ref
+                                        .update(mapOf("state" to "accepted", "device" to call.device, "answer" to sdp))
+                                        .addOnFailureListener { end(call, false, "Вызов уже недоступен") }
+                                }
                             }
-                        }
-                    }, { state ->
-                        when (state) {
-                            "connected" -> call.connected = true
-                            "failed", "closed" -> fail()
-                        }
-                    })
+                        }, { state ->
+                            when (state) {
+                                "connected" -> call.connected = true
+                                "failed", "closed" -> fail()
+                            }
+                        })
                 }
             }
-            val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-                if (it) start() else end(call, true, "Для звонка нужен доступ к микрофону")
-            }
+            val permission =
+                rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+                    if (it) start() else end(call, true, "Для звонка нужен доступ к микрофону")
+                }
+
             fun requestMic() {
-                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) start()
-                else permission.launch(Manifest.permission.RECORD_AUDIO)
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    start()
+                } else {
+                    permission.launch(Manifest.permission.RECORD_AUDIO)
+                }
             }
             LaunchedEffect(call) {
                 if (call.offer == null) requestMic() else listen()
@@ -241,18 +299,26 @@ internal fun rememberAudioCalls(): ((String, String, String) -> Unit)? {
                         Spacer(Modifier.height(20.dp))
                         Text(call.name, color = Color.White, fontSize = 32.sp)
                     }
-                    Text(when {
-                        call.connected -> "%02d:%02d".format(seconds / 60, seconds % 60)
-                        call.accepted || call.offer != null && call.started -> "Соединение…"
-                        call.offer != null -> "Входящий аудиозвонок"
-                        else -> "Вызов…"
-                    }, color = Color.LightGray, fontSize = 18.sp)
+                    Text(
+                        when {
+                            call.connected -> "%02d:%02d".format(seconds / 60, seconds % 60)
+                            call.accepted || (call.offer != null && call.started) -> "Соединение…"
+                            call.offer != null -> "Входящий аудиозвонок"
+                            else -> "Вызов…"
+                        },
+                        color = Color.LightGray,
+                        fontSize = 18.sp,
+                    )
                     Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth()) {
                         if (call.offer != null && !call.started) {
                             CallControl("Отклонить", Icons.Default.CallEnd, Color(0xFFD93636)) { end(call, true) }
                             CallControl("Ответить", Icons.Default.Call, Color(0xFF25B85A), ::requestMic)
                         } else {
-                            CallControl(if (call.muted) "Включить" else "Микрофон", if (call.muted) Icons.Default.MicOff else Icons.Default.Mic, Color.DarkGray) {
+                            CallControl(
+                                if (call.muted) "Включить" else "Микрофон",
+                                if (call.muted) Icons.Default.MicOff else Icons.Default.Mic,
+                                Color.DarkGray,
+                            ) {
                                 call.muted = !call.muted
                                 call.engine?.evaluateJavascript("mute(" + call.muted + ")", null)
                             }
@@ -265,15 +331,27 @@ internal fun rememberAudioCalls(): ((String, String, String) -> Unit)? {
         }
     }
     return { chat, peer, name ->
-        if (active == null) active = AudioCall(db.collection("calls").document(), chat, peer).also { call ->
-            call.name = name
-            db.collection("users").document(peer).get().addOnSuccessListener { call.avatarVersion = it.getLong("avatarVersion") }
+        if (active == null) {
+            active =
+                AudioCall(db.collection("calls").document(), chat, peer).also { call ->
+                    call.name = name
+                    db
+                        .collection("users")
+                        .document(peer)
+                        .get()
+                        .addOnSuccessListener { call.avatarVersion = it.getLong("avatarVersion") }
+                }
         }
     }
 }
 
 @Composable
-private fun CallControl(label: String, icon: ImageVector, color: Color, onClick: () -> Unit) {
+private fun CallControl(
+    label: String,
+    icon: ImageVector,
+    color: Color,
+    onClick: () -> Unit,
+) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         IconButton(onClick = onClick, modifier = Modifier.size(64.dp).background(color, CircleShape)) {
             Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(28.dp))
@@ -284,31 +362,64 @@ private fun CallControl(label: String, icon: ImageVector, color: Color, onClick:
 }
 
 @SuppressLint("SetJavaScriptEnabled")
-private fun audioEngine(context: Context, offer: String?, servers: JSONArray, description: (String) -> Unit, state: (String) -> Unit): WebView {
+private fun audioEngine(
+    context: Context,
+    offer: String?,
+    servers: JSONArray,
+    description: (String) -> Unit,
+    state: (String) -> Unit,
+): WebView {
     val handler = Handler(Looper.getMainLooper())
     return WebView(context).apply {
         settings.javaScriptEnabled = true
         settings.allowFileAccess = false
         settings.allowContentAccess = false
         settings.mediaPlaybackRequiresUserGesture = false
-        addJavascriptInterface(object {
-            @JavascriptInterface fun description(sdp: String) { handler.post { description.invoke(sdp) } }
-            @JavascriptInterface fun state(value: String) { handler.post { state.invoke(value) } }
-        }, "Call")
-        webChromeClient = object : WebChromeClient() {
-            override fun onPermissionRequest(request: PermissionRequest) {
-                if (request.origin.host == "calls.invalid" && PermissionRequest.RESOURCE_AUDIO_CAPTURE in request.resources) {
-                    request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
-                } else request.deny()
+        addJavascriptInterface(
+            object {
+                @JavascriptInterface fun description(sdp: String) {
+                    handler.post { description.invoke(sdp) }
+                }
+
+                @JavascriptInterface fun state(value: String) {
+                    handler.post { state.invoke(value) }
+                }
+            },
+            "Call",
+        )
+        webChromeClient =
+            object : WebChromeClient() {
+                override fun onPermissionRequest(request: PermissionRequest) {
+                    if (request.origin.host == "calls.invalid" && PermissionRequest.RESOURCE_AUDIO_CAPTURE in request.resources) {
+                        request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                    } else {
+                        request.deny()
+                    }
+                }
             }
-        }
-        webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
-            override fun onPageFinished(view: WebView, url: String) {
-                if (url == "https://calls.invalid/") view.evaluateJavascript("start(" + (offer?.let(JSONObject::quote) ?: "null") + "," + servers + ")", null)
+        webViewClient =
+            object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(
+                    view: WebView,
+                    request: WebResourceRequest,
+                ) = true
+
+                override fun onPageFinished(
+                    view: WebView,
+                    url: String,
+                ) {
+                    if (url ==
+                        "https://calls.invalid/"
+                    ) {
+                        view.evaluateJavascript("start(" + (offer?.let(JSONObject::quote) ?: "null") + "," + servers + ")", null)
+                    }
+                }
             }
-        }
-        val html = context.assets.open("audio-call.html").bufferedReader().use { it.readText() }
+        val html =
+            context.assets
+                .open("audio-call.html")
+                .bufferedReader()
+                .use { it.readText() }
         loadDataWithBaseURL("https://calls.invalid/", html, "text/html", "UTF-8", null)
     }
 }

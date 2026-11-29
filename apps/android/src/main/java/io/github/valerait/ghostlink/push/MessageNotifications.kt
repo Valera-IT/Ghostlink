@@ -23,6 +23,7 @@ class MessageNotifications(
 ) {
     private val manager = NotificationManagerCompat.from(context)
 
+    @Suppress("ReturnCount") // Invalid or expired notifications must not be shown.
     fun show(data: Map<String, String>) {
         val chatId = data["chatId"]?.let(::ChatId) ?: return
         if (!canNotify()) return
@@ -39,8 +40,15 @@ class MessageNotifications(
                 .setSmallIcon(R.drawable.ic_notification)
                 .setColor(ContextCompat.getColor(context, R.color.ghost_icon_foreground))
                 .setContentTitle(chatName.ifEmpty { sender })
-                .setContentText(if (isCall) context.getString(R.string.incoming_call) else if (chatName.isEmpty()) text else context.getString(R.string.notification_group_line, sender, text))
-                .setCategory(if (isCall) NotificationCompat.CATEGORY_CALL else NotificationCompat.CATEGORY_MESSAGE)
+                .setContentText(
+                    if (isCall) {
+                        context.getString(R.string.incoming_call)
+                    } else if (chatName.isEmpty()) {
+                        text
+                    } else {
+                        context.getString(R.string.notification_group_line, sender, text)
+                    },
+                ).setCategory(if (isCall) NotificationCompat.CATEGORY_CALL else NotificationCompat.CATEGORY_MESSAGE)
                 .setTimeoutAfter(if (isCall) remaining else 0L)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setGroup(GROUP)
