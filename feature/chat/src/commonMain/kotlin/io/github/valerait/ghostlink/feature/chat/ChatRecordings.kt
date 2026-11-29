@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.CircularProgressIndicator
@@ -63,6 +64,7 @@ import io.github.valerait.ghostlink.core.platform.rememberAudioRecorder
 import io.github.valerait.ghostlink.core.platform.rememberVideoRecorder
 import io.github.valerait.ghostlink.core.ui.resources.Res
 import io.github.valerait.ghostlink.core.ui.resources.chat_photo
+import io.github.valerait.ghostlink.core.ui.resources.chat_photo_attach
 import io.github.valerait.ghostlink.core.ui.resources.chat_record_cancel
 import io.github.valerait.ghostlink.core.ui.resources.chat_record_close
 import io.github.valerait.ghostlink.core.ui.resources.chat_record_hold
@@ -83,6 +85,7 @@ import org.koin.compose.koinInject
 @Composable
 internal fun RecordingControls(
     onAttach: (PhotoDraft) -> Unit,
+    onPickPhoto: () -> Unit,
     onFailed: () -> Unit,
     onCall: (() -> Unit)? = null,
 ) {
@@ -150,6 +153,9 @@ internal fun RecordingControls(
                 Icon(Icons.Default.Close, stringResource(Res.string.chat_record_cancel))
             }
         } else {
+            IconButton(onClick = onPickPhoto) {
+                Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = stringResource(Res.string.chat_photo_attach))
+            }
             if (onCall != null) {
                 IconButton(onClick = onCall) { Icon(Icons.Default.Call, contentDescription = "Аудиозвонок") }
             }

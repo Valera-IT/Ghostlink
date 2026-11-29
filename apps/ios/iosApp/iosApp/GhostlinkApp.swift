@@ -53,7 +53,7 @@ struct GhostlinkApp: App {
                                     Circle().fill(Color.gray.opacity(0.65))
                                         .overlay(Text(String(calls.name.prefix(1)).uppercased()).font(.system(size: 64, weight: .semibold)))
                                 }
-                            }.frame(width: 160, height: 160).clipShape(Circle()).foregroundStyle(.white)
+                            }.frame(width: 200, height: 200).clipShape(Circle()).foregroundStyle(.white)
                             Text(calls.name).font(.largeTitle.bold()).foregroundStyle(.white)
                             Text(calls.status).foregroundStyle(.white.opacity(0.7))
                             Spacer()

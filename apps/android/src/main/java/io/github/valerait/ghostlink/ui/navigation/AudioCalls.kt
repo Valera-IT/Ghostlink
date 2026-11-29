@@ -237,7 +237,7 @@ internal fun rememberAudioCalls(): ((String, String, String) -> Unit)? {
                     verticalArrangement = Arrangement.SpaceEvenly,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Avatar(call.name, call.peer, size = 160.dp, photoVersion = call.avatarVersion)
+                        Avatar(call.name, call.peer, size = 200.dp, photoVersion = call.avatarVersion)
                         Spacer(Modifier.height(20.dp))
                         Text(call.name, color = Color.White, fontSize = 32.sp)
                     }
