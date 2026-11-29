@@ -92,40 +92,45 @@ actual fun rememberVideoRecorder(
 }
 
 @Composable
-private fun rememberGalleryVideoPicker(onRecorded: (Recording) -> Unit, onFailed: () -> Unit): () -> Unit {
+private fun rememberGalleryVideoPicker(
+    onRecorded: (Recording) -> Unit,
+    onFailed: () -> Unit,
+): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val recorded by rememberUpdatedState(onRecorded)
     val failed by rememberUpdatedState(onFailed)
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val file = File.createTempFile("gallery-", ".video", context.cacheDir)
-                    try {
-                        checkNotNull(context.contentResolver.openInputStream(uri)).use { input ->
-                            file.outputStream().use { output ->
-                                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                                var total = 0L
-                                while (true) {
-                                    val count = input.read(buffer)
-                                    if (count < 0) break
-                                    total += count
-                                    require(total <= Attachment.RECORDING_MAX_BYTES)
-                                    output.write(buffer, 0, count)
+    val launcher =
+        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            scope.launch {
+                val result =
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            val file = File.createTempFile("gallery-", ".video", context.cacheDir)
+                            try {
+                                checkNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+                                    file.outputStream().use { output ->
+                                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                                        var total = 0L
+                                        while (true) {
+                                            val count = input.read(buffer)
+                                            if (count < 0) break
+                                            total += count
+                                            require(total <= Attachment.RECORDING_MAX_BYTES)
+                                            output.write(buffer, 0, count)
+                                        }
+                                    }
                                 }
+                                readVideo(file)
+                            } finally {
+                                file.delete()
                             }
-                        }
-                        readVideo(file)
-                    } finally {
-                        file.delete()
+                        }.onFailure { logWarning("Video", "Can't import selected video", it) }.getOrNull()
                     }
-                }.onFailure { logWarning("Video", "Can't import selected video", it) }.getOrNull()
+                if (result != null) recorded(result) else failed()
             }
-            if (result != null) recorded(result) else failed()
         }
-    }
     return { launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
 }
 

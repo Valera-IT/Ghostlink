@@ -60,7 +60,6 @@ import io.github.valerait.ghostlink.core.platform.rememberAudioRecorder
 import io.github.valerait.ghostlink.core.platform.rememberVideoRecorder
 import io.github.valerait.ghostlink.core.ui.resources.Res
 import io.github.valerait.ghostlink.core.ui.resources.chat_photo
-import io.github.valerait.ghostlink.core.ui.resources.chat_video_gallery
 import io.github.valerait.ghostlink.core.ui.resources.chat_record_cancel
 import io.github.valerait.ghostlink.core.ui.resources.chat_record_close
 import io.github.valerait.ghostlink.core.ui.resources.chat_record_hold
@@ -69,6 +68,7 @@ import io.github.valerait.ghostlink.core.ui.resources.chat_record_play
 import io.github.valerait.ghostlink.core.ui.resources.chat_record_progress
 import io.github.valerait.ghostlink.core.ui.resources.chat_record_unavailable
 import io.github.valerait.ghostlink.core.ui.resources.chat_video
+import io.github.valerait.ghostlink.core.ui.resources.chat_video_gallery
 import io.github.valerait.ghostlink.core.ui.resources.chat_voice
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
