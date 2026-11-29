@@ -32,6 +32,7 @@ expect fun rememberAudioRecorder(
 отмена ничего не отправляет. */
 @Composable
 expect fun rememberVideoRecorder(
+    fromGallery: Boolean = false,
     onRecorded: (Recording) -> Unit,
     onFailed: () -> Unit,
 ): () -> Unit

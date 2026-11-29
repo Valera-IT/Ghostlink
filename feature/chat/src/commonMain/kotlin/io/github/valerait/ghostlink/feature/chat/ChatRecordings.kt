@@ -53,12 +53,14 @@ import io.github.valerait.ghostlink.core.domain.usecase.PhotoDraft
 import io.github.valerait.ghostlink.core.model.Attachment
 import io.github.valerait.ghostlink.core.model.ChatId
 import io.github.valerait.ghostlink.core.platform.AudioPlayback
+import io.github.valerait.ghostlink.core.platform.Recording
 import io.github.valerait.ghostlink.core.platform.RecordingPlayer
 import io.github.valerait.ghostlink.core.platform.rememberAudioPlayer
 import io.github.valerait.ghostlink.core.platform.rememberAudioRecorder
 import io.github.valerait.ghostlink.core.platform.rememberVideoRecorder
 import io.github.valerait.ghostlink.core.ui.resources.Res
 import io.github.valerait.ghostlink.core.ui.resources.chat_photo
+import io.github.valerait.ghostlink.core.ui.resources.chat_video_gallery
 import io.github.valerait.ghostlink.core.ui.resources.chat_record_cancel
 import io.github.valerait.ghostlink.core.ui.resources.chat_record_close
 import io.github.valerait.ghostlink.core.ui.resources.chat_record_hold
@@ -89,10 +91,11 @@ internal fun RecordingControls(
             holding = false
             onFailed()
         })
-    val video =
-        rememberVideoRecorder(onRecorded = {
-            onAttach(PhotoDraft(it.bytes, it.thumbnail, it.width, it.height, "video", it.duration))
-        }, onFailed = onFailed)
+    val attachVideo: (Recording) -> Unit = {
+        onAttach(PhotoDraft(it.bytes, it.thumbnail, it.width, it.height, "video", it.duration))
+    }
+    val video = rememberVideoRecorder(onRecorded = attachVideo, onFailed = onFailed)
+    val gallery = rememberVideoRecorder(fromGallery = true, onRecorded = attachVideo, onFailed = onFailed)
     val lifecycle = koinInject<io.github.valerait.ghostlink.core.platform.AppLifecycle>()
     val foreground by lifecycle.isForeground.collectAsState()
     LaunchedEffect(foreground) {
@@ -146,6 +149,7 @@ internal fun RecordingControls(
                 Icon(Icons.Default.Close, stringResource(Res.string.chat_record_cancel))
             }
         } else {
+            TextButton(onClick = gallery) { Text(stringResource(Res.string.chat_video_gallery)) }
             IconButton(onClick = video) { Icon(Icons.Default.Videocam, stringResource(Res.string.chat_video)) }
         }
     }
