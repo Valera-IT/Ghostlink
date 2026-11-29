@@ -253,7 +253,7 @@ service cloud.firestore {
               ? a.key != a.thumbKey && validDimension(a.size, 1048576)
                 && a.get('duration', 0) == 0 && a.get('waveform', '') == ''
               : a.type in ['voice', 'video'] && validDimension(a.size, 12582912)
-                && validDimension(a.duration, 120000)
+                && validDimension(a.duration, a.type == "video" ? 300000 : 120000)
                 && a.get('waveform', '') is string && a.get('waveform', '').matches('[0-9]{0,120}')
                 && (a.type == 'voice' ? a.key == a.thumbKey : a.key != a.thumbKey));
         }

@@ -199,13 +199,14 @@ actual fun rememberAudioRecorder(
 
 @Composable
 actual fun rememberVideoRecorder(
+    fromGallery: Boolean,
     onRecorded: (Recording) -> Unit,
     onFailed: () -> Unit,
 ): () -> Unit {
     val recorded by rememberUpdatedState(onRecorded)
     val failed by rememberUpdatedState(onFailed)
     val delegate =
-        remember {
+        remember(fromGallery) {
             object : NSObject(), UIImagePickerControllerDelegateProtocol, UINavigationControllerDelegateProtocol {
                 override fun imagePickerControllerDidCancel(picker: UIImagePickerController) {
                     picker.dismissViewControllerAnimated(true, null)
@@ -236,7 +237,7 @@ actual fun rememberVideoRecorder(
                             runCatching {
                                 check(exporter.status == AVAssetExportSessionStatusCompleted)
                                 val duration = (CMTimeGetSeconds(asset.duration) * 1000).toLong()
-                                require(duration in 1..Attachment.RECORDING_MAX_MS)
+                                require(duration in 1..Attachment.VIDEO_MAX_MS)
                                 val data = checkNotNull(NSData.dataWithContentsOfURL(output))
                                 require(data.length.toLong() in 1L..Attachment.RECORDING_MAX_BYTES.toLong())
                                 val generator = AVAssetImageGenerator(asset).apply { appliesPreferredTrackTransform = true }
@@ -250,22 +251,28 @@ actual fun rememberVideoRecorder(
                                     CGImageRelease(cgImage)
                                 }
                             }.onFailure { logWarning("Video", "Can't prepare video", it) }.getOrNull()
-                        NSFileManager.defaultManager.removeItemAtURL(url, null)
+                        if (!fromGallery) NSFileManager.defaultManager.removeItemAtURL(url, null)
                         NSFileManager.defaultManager.removeItemAtURL(output, null)
                         dispatch_async(dispatch_get_main_queue()) { if (result != null) recorded(result) else failed() }
                     }
                 }
             }
         }
+    val source =
+        if (fromGallery) {
+            UIImagePickerControllerSourceType.UIImagePickerControllerSourceTypePhotoLibrary
+        } else {
+            UIImagePickerControllerSourceType.UIImagePickerControllerSourceTypeCamera
+        }
     return {
-        if (!UIImagePickerController.isSourceTypeAvailable(UIImagePickerControllerSourceType.UIImagePickerControllerSourceTypeCamera)) {
+        if (!UIImagePickerController.isSourceTypeAvailable(source)) {
             failed()
         } else {
             val picker =
                 UIImagePickerController().apply {
-                    sourceType = UIImagePickerControllerSourceType.UIImagePickerControllerSourceTypeCamera
+                    sourceType = source
                     mediaTypes = listOf("public.movie")
-                    videoMaximumDuration = 120.0
+                    videoMaximumDuration = Attachment.VIDEO_MAX_MS / 1000.0
                     videoQuality = UIImagePickerControllerQualityTypeLow
                     this.delegate = delegate
                 }

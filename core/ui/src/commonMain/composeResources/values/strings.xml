@@ -229,9 +229,10 @@
     <string name="platform_web">Browser</string>
     <string name="platform_unknown">Device</string>
     <string name="chat_voice">Voice message</string>
+    <string name="chat_video_gallery">Video from gallery</string>
     <string name="chat_video">Video message</string>
     <string name="chat_record_hold">Hold to record · up to 2 min</string>
-    <string name="chat_record_failed">Could not record. Please try again. Maximum: 2 min, 12 MB.</string>
+    <string name="chat_record_failed">Could not record. Please try again. Voice messages can be up to 2 min and videos up to 5 min. Maximum size is 12 MB.</string>
     <string name="chat_record_cancel">Cancel recording</string>
     <string name="chat_record_play">Play recording</string>
     <string name="chat_record_unavailable">Recording temporarily unavailable</string>

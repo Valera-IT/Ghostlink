@@ -78,7 +78,8 @@ class PhotoSender(
     ) {
         require(draft.type in listOf("photo", "voice", "video"))
         require(draft.photo.size in 1..MediaStore.MAX_FILE_BYTES)
-        if (draft.type != "photo") require(draft.duration in 1..Attachment.RECORDING_MAX_MS)
+        if (draft.type == "voice") require(draft.duration in 1..Attachment.RECORDING_MAX_MS)
+        if (draft.type == "video") require(draft.duration in 1..Attachment.VIDEO_MAX_MS)
         val photo = OutgoingPhoto("photo-${nextId++}", chatId, draft, normalizeMessageText(caption).orEmpty())
         val reply = replyTo?.takeUnless { it.pending }?.let(ReplyTo::of)
         val item = Pending(photo, sender, reply, timer)
