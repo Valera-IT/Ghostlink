@@ -1,0 +1,45 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; media-src blob:">
+<audio autoplay id="remote"></audio>
+<script>
+const Call = { description: sdp => window.webkit.messageHandlers.call.postMessage({description:sdp}), state: state => window.webkit.messageHandlers.call.postMessage({state}) };
+let peer, stream;
+async function start(offer, iceServers) {
+  try {
+    Call.state('initializing');
+    peer = new RTCPeerConnection({iceServers});
+    peer.ontrack = ({track}) => {
+      document.querySelector('audio').srcObject = new MediaStream([track]);
+    };
+    peer.onconnectionstatechange = () => Call.state(peer.connectionState);
+    Call.state('requesting-microphone');
+    stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    Call.state('microphone-ready');
+    for (const track of stream.getTracks()) peer.addTrack(track, stream);
+    if (offer) {
+      Call.state('remote-candidates:' + candidateTypes(offer));
+      await peer.setRemoteDescription({type: 'offer', sdp: offer});
+    }
+    const description = offer ? await peer.createAnswer() : await peer.createOffer();
+    const gathered = new Promise(resolve => {
+      peer.onicegatheringstatechange = () => {
+        if (peer.iceGatheringState === 'complete') resolve();
+      };
+      setTimeout(resolve, 4000);
+    });
+    await peer.setLocalDescription(description);
+    await gathered;
+    Call.state('local-candidates:' + candidateTypes(peer.localDescription.sdp));
+    Call.description(peer.localDescription.sdp);
+  } catch (error) { Call.state('error:' + error.name + ':' + error.message); }
+}
+async function answer(sdp) {
+  try { await peer.setRemoteDescription({type: 'answer', sdp}); }
+  catch { Call.state('failed'); }
+}
+function candidateTypes(sdp) {
+  return (sdp.match(/ typ (host|srflx|relay|prflx)/g) || []).map(value => value.trim()).join(',') || 'none';
+}
+function mute(value) { stream?.getAudioTracks().forEach(track => track.enabled = !value); }
+</script>

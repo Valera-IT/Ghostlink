@@ -1,6 +1,11 @@
 package io.github.valerait.ghostlink.push
 
 import android.content.Context
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
+import java.util.concurrent.TimeUnit
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import io.github.valerait.ghostlink.core.platform.AppLifecycle
@@ -21,6 +26,22 @@ class MessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         if (get<AppLifecycle>().isForeground.value) return
-        MessageNotifications(this).show(message.data)
+        val data = message.data
+        if (data["kind"] == "call" && !isRinging(data)) return
+        MessageNotifications(this).show(data)
+    }
+
+    private fun isRinging(data: Map<String, String>): Boolean {
+        val id = data["callId"] ?: return false
+        val expires = data["expires"]?.toLongOrNull() ?: return false
+        if (expires <= System.currentTimeMillis()) return false
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return false
+        return try {
+            val task = FirebaseFirestore.getInstance().collection("calls").document(id).get(Source.SERVER)
+            val doc = Tasks.await(task, 4, TimeUnit.SECONDS)
+            doc.getString("callee") == uid && doc.getString("state") == "ringing" && doc.getString("chat") == data["chatId"]
+        } catch (_: Exception) {
+            false
+        }
     }
 }

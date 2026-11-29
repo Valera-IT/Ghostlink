@@ -132,6 +132,25 @@ service cloud.firestore {
       return !('ttl' in data) || data.ttl in [3600, 86400, 604800];
     }
 
+    match /calls/{callId} {
+      function personalChat(data) {
+        let chat = get(/databases/$(database)/documents/chats/$(data.chat)).data;
+        return !('type' in chat) && chat.members.size() == 2
+          && data.caller != data.callee && data.caller in chat.members && data.callee in chat.members;
+      }
+
+      allow read, delete: if signedIn() && (request.auth.uid == resource.data.caller || request.auth.uid == resource.data.callee);
+      allow create: if signedIn() && request.resource.data.keys().hasOnly(['chat','caller','callee','created','offer','state'])
+        && request.resource.data.caller == request.auth.uid && personalChat(request.resource.data)
+        && request.resource.data.created == request.time && request.resource.data.state == 'ringing'
+        && shortString(request.resource.data.offer, 32768);
+      allow update: if signedIn() && request.auth.uid == resource.data.callee
+        && resource.data.state == 'ringing' && request.time < resource.data.created + duration.value(30, 's')
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answer','state','device'])
+        && request.resource.data.state == 'accepted' && shortString(request.resource.data.answer, 32768)
+        && shortString(request.resource.data.device, 64);
+    }
+
     match /chats/{chatId} {
       // resource == null — проверка «есть ли уже чат» перед созданием.
       allow read: if signedIn()

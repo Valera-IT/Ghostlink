@@ -4,4 +4,5 @@
     <string name="notification_photo">📷 Фото</string>
     <string name="notification_photo_caption">📷 %1$s</string>
     <string name="notification_group_line">%1$s: %2$s</string>
+    <string name="incoming_call">Входящий аудиозвонок</string>
 </resources>

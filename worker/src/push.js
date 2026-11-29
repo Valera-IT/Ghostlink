@@ -51,6 +51,20 @@ export async function push({ env, user, chatId, body, token, HttpError }) {
   return { sent: results.reduce((a, b) => a + b, 0) };
 }
 
+export async function pushCall({ env, user, chatId, body, token, HttpError }) {
+  if (typeof body.callId !== 'string' || !MESSAGE_ID.test(body.callId)) throw new HttpError(400, 'Bad callId');
+  const firestore = new Firestore(env, user.projectId);
+  const call = await firestore.get('calls/' + body.callId, token);
+  if (!call || call.caller !== user.uid || call.chat !== chatId) throw new HttpError(403, 'Invalid call');
+  const expires = Date.parse(call.created) + 30000;
+  if (call.state !== 'ringing' || !(expires > Date.now())) return { sent: 0 };
+  const sender = await firestore.get('users/' + user.uid, token);
+  const data = { kind: 'call', chatId, callId: body.callId, senderName: sender?.name ?? '', expires: String(expires) };
+  const admin = await accessToken(env, user.projectId);
+  const sent = await notify(env, firestore, admin, call.callee, chatId, data, user.projectId + '/calls/' + body.callId);
+  return { sent };
+}
+
 /** Все устройства получателя с push, если чат у него не заглушён; сколько сообщений принял FCM. */
 async function notify(env, firestore, admin, uid, chatId, data, pushKey) {
   const prefs = await firestore.get(`users/${uid}/chatPrefs/${chatId}`, admin);
@@ -82,7 +96,7 @@ async function sendFcm(env, projectId, admin, token, data) {
   const response = await fetch(`${base}/v1/projects/${projectId}/messages:send`, {
     method: 'POST',
     headers: { authorization: `Bearer ${admin}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ message: { token, data, android: { priority: 'HIGH', ttl: '86400s' } } }),
+    body: JSON.stringify({ message: { token, data, android: { priority: 'HIGH', ttl: data.kind === 'call' ? '30s' : '86400s' } } }),
   });
   if (response.ok) return 'sent';
   const error = await response.json().catch(() => ({}));

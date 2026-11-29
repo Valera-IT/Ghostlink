@@ -71,6 +71,7 @@ private fun MainNavHost(
     onChatHandled: () -> Unit,
 ) {
     val nav = rememberNavController()
+    val startCall = rememberAudioCalls()
     MessageNotificationsEffect(nav)
 
     LaunchedEffect(pendingInvite) {
@@ -101,6 +102,7 @@ private fun MainNavHost(
         chatScreens(
             navController = nav,
             onGroupCreated = openChatFromList,
+            onCall = startCall,
             onLeftGroup = { nav.popBackStack<ChatsRoute>(inclusive = false) },
         )
         friendsScreens(navController = nav, onChatReady = openChatFromList, onLinkCode = nav::navigateToLinkApprove)

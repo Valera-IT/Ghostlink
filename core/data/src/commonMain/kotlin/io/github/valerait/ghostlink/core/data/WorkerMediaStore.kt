@@ -6,6 +6,8 @@ import io.github.valerait.ghostlink.core.model.GhostlinkError
 import io.github.valerait.ghostlink.core.model.MediaKey
 import io.github.valerait.ghostlink.core.platform.logWarning
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.onUpload
+import io.ktor.client.plugins.onDownload
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -42,7 +44,9 @@ internal class WorkerMediaStore(
         chatId: ChatId,
         files: List<ByteArray>,
         contentTypes: List<String>,
-    ): List<MediaKey> =
+    ): List<MediaKey> = uploadWithProgress(chatId, files, contentTypes) {}
+
+    override suspend fun uploadWithProgress(chatId: ChatId, files: List<ByteArray>, contentTypes: List<String>, onProgress: (Float) -> Unit): List<MediaKey> =
         mediaCall {
             require(files.size in 1..MediaStore.MAX_FILES) { "1..${MediaStore.MAX_FILES} files expected" }
             require(files.all { it.size in 1..MediaStore.MAX_FILE_BYTES }) { "File too large" }
@@ -52,10 +56,16 @@ internal class WorkerMediaStore(
                     UploadRequest(chatId.value, files.map { it.size }, contentTypes),
                 ).files
             check(targets.size == files.size) { "Worker returned ${targets.size} upload URLs for ${files.size} files" }
+            val total = files.sumOf { it.size.toLong() }.coerceAtLeast(1)
+            var completed = 0L
             targets.zip(files).map { (target, bytes) ->
                 // Тип и размер входят в подпись ссылки; Content-Length движок ставит сам по телу.
                 val type = target.headers[HttpHeaders.ContentType.lowercase()]?.let(ContentType::parse) ?: ContentType.Image.JPEG
-                http.put(target.url) { setBody(ByteArrayContent(bytes, type)) }.requireSuccess("B2 upload")
+                http.put(target.url) {
+                    setBody(ByteArrayContent(bytes, type))
+                    onUpload { sent, _ -> onProgress(((completed + sent).toFloat() / total).coerceIn(0f, 1f)) }
+                }.requireSuccess("B2 upload")
+                completed += bytes.size
                 MediaKey(target.key).also { cache.put(it, bytes) }
             }
         }
@@ -63,13 +73,15 @@ internal class WorkerMediaStore(
     override suspend fun download(
         chatId: ChatId,
         key: MediaKey,
-    ): ByteArray =
+    ): ByteArray = downloadWithProgress(chatId, key) {}
+
+    override suspend fun downloadWithProgress(chatId: ChatId, key: MediaKey, onProgress: (Float) -> Unit): ByteArray =
         cache.get(key) ?: mediaCall {
             val url =
                 callWorker<DownloadRequest, DownloadResponse>("download", DownloadRequest(chatId.value, listOf(key.value))).urls[key.value]
                     ?: error("Worker returned no URL for $key")
             http
-                .get(url)
+                .get(url) { onDownload { received, total -> if (total != null && total > 0) onProgress((received.toFloat() / total).coerceIn(0f, 1f)) } }
                 .requireSuccess("B2 download")
                 .bodyAsBytes()
                 .also { cache.put(key, it) }

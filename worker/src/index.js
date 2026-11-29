@@ -10,7 +10,7 @@
 
 import { AuthError, verifyIdToken } from './auth.js';
 import { NotConfiguredError } from './google.js';
-import { push } from './push.js';
+import { push, pushCall } from './push.js';
 import { presign } from './sigv4.js';
 
 /** Совпадают с ограничениями в приложении (MediaLimits) и в firestore.rules. */
@@ -48,6 +48,36 @@ async function route(request, env) {
   if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed');
   if (pathname === '/media/upload') return upload(request, env);
   if (pathname === '/media/download') return download(request, env);
+  if (pathname === '/calls/push') {
+    const args = await authenticate(request, env);
+    await limit(env.PUSH_LIMITER, args.user.uid);
+    return json(await pushCall({ ...args, env, HttpError }));
+  }
+  if (pathname === '/calls/ice') {
+    const { user } = await authorize(request, env);
+    await limit(env.PUSH_LIMITER, user.uid);
+    if (env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN) {
+      const keyId = encodeURIComponent(env.TURN_KEY_ID);
+      const response = await fetch('https://rtc.live.cloudflare.com/v1/turn/keys/' + keyId + '/credentials/generate-ice-servers', {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + env.TURN_KEY_API_TOKEN, 'content-type': 'application/json' },
+        body: JSON.stringify({ ttl: 3600 }),
+      });
+      if (!response.ok) throw new HttpError(503, 'TURN temporarily unavailable');
+      const { iceServers } = await response.json();
+      if (!Array.isArray(iceServers) || !iceServers.length) throw new HttpError(503, 'TURN configuration unavailable');
+      return Response.json({ iceServers }, { headers: { 'cache-control': 'no-store' } });
+    }
+    const iceServers = [{ urls: 'stun:stun.cloudflare.com:3478' }];
+    if (env.TURN_URL && env.TURN_SECRET) {
+      const username = Math.floor(Date.now() / 1000 + 3600) + ':' + user.uid;
+      const bytes = new TextEncoder();
+      const key = await crypto.subtle.importKey('raw', bytes.encode(env.TURN_SECRET), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+      const mac = await crypto.subtle.sign('HMAC', key, bytes.encode(username));
+      iceServers.push({ urls: env.TURN_URL, username, credential: btoa(String.fromCharCode(...new Uint8Array(mac))) });
+    }
+    return Response.json({ iceServers }, { headers: { 'cache-control': 'no-store' } });
+  }
   if (pathname === '/push') return pushMessage(request, env);
   throw new HttpError(404, 'Not found');
 }

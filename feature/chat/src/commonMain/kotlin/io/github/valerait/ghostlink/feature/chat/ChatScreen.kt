@@ -143,6 +143,7 @@ fun ChatScreen(
     onBack: () -> Unit,
     onGroupInfo: () -> Unit,
     viewModel: ChatViewModel = koinViewModel(),
+    onCall: ((String, String, String) -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val now by rememberNow()
@@ -213,7 +214,9 @@ fun ChatScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                actions = { DisappearingMenu(state.disappearing) { viewModel.onAction(ChatAction.SetDisappearing(it)) } },
+                actions = {
+                    DisappearingMenu(state.disappearing) { viewModel.onAction(ChatAction.SetDisappearing(it)) }
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.action_back))
@@ -228,6 +231,9 @@ fun ChatScreen(
                 if (state.editing == null && state.attachedPhoto == null) {
                     RecordingControls(
                         onAttach = { viewModel.onAction(ChatAction.AttachPhoto(it)) },
+                        onCall = state.partner?.takeIf { state.group == null && onCall != null }?.let { partner ->
+                            { onCall?.invoke(state.chatId.value, partner.id.value, partner.name); Unit }
+                        },
                         onFailed = { scope.launch { snackbar.showSnackbar(recordingFailed) } },
                     )
                 }

@@ -34,10 +34,11 @@ fun NavGraphBuilder.chatScreens(
     navController: NavController,
     onGroupCreated: (ChatId) -> Unit,
     onLeftGroup: () -> Unit,
+    onCall: ((String, String, String) -> Unit)? = null,
 ) {
     composable<ChatRoute> { entry ->
         val chatId = entry.toRoute<ChatRoute>().chatId
-        ChatScreen(onBack = navController::navigateUp, onGroupInfo = { navController.navigate(GroupInfoRoute(chatId)) })
+        ChatScreen(onCall = onCall, onBack = navController::navigateUp, onGroupInfo = { navController.navigate(GroupInfoRoute(chatId)) })
     }
     composable<PickMembersRoute> { entry ->
         val adding = entry.toRoute<PickMembersRoute>().chatId != null

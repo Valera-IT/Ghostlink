@@ -36,6 +36,7 @@ const uidOf = (auth) => JSON.parse(Buffer.from(auth.split('.')[1], 'base64url'))
 function allowed(path, auth) {
   if (auth === `Bearer ${ADMIN}`) return true;
   const uid = uidOf(auth);
+  if (path.startsWith('calls/')) return [docs[path]?.caller, docs[path]?.callee].includes(uid);
   if (path.startsWith('users/') && path.split('/').length === 2) return true;
   const chat = docs[`chats/${path.split('/')[1]}`];
   return path.startsWith('chats/') && chat?.members.includes(uid);
@@ -102,9 +103,9 @@ beforeEach(() => {
   };
 });
 
-async function call(body, uid = 'alice') {
+async function call(body, uid = 'alice', route = '/push') {
   const response = await worker.fetch(
-    new Request('https://worker.example/push', { method: 'POST', headers: { authorization: `Bearer ${await idToken(uid)}` }, body: JSON.stringify(body) }),
+    new Request('https://worker.example' + route, { method: 'POST', headers: { authorization: `Bearer ${await idToken(uid)}` }, body: JSON.stringify(body) }),
     env,
   );
   return { status: response.status, body: await response.json() };
@@ -215,4 +216,21 @@ test('temporary FCM error can be retried without duplicating successful devices'
   assert.equal((await call({ chatId: 'alice_bob', messageId: 'm1' })).body.sent, 1);
   assert.equal(fcm.filter(m => m.token === 'token-bob-phone').length, 1);
   assert.equal(fcm.filter(m => m.token === 'token-bob-tablet').length, 1);
+});
+
+test('only caller can notify and only while invitation is ringing and fresh', async () => {
+  const invite = docs['calls/c1'] = { chat: 'alice_bob', caller: 'alice', callee: 'bob', state: 'ringing', created: new Date().toISOString() };
+  const send = uid => call({ chatId: 'alice_bob', callId: 'c1' }, uid, '/calls/push');
+  assert.equal((await send('bob')).status, 403);
+  assert.equal((await send('alice')).body.sent, 1);
+  assert.equal(fcm[0].token, 'token-bob-phone');
+  assert.equal(fcm[0].android.ttl, '30s');
+  assert.equal(fcm[0].data.kind, 'call');
+  assert.equal((await send('alice')).body.sent, 0);
+  resetPushCaches();
+  invite.state = 'accepted';
+  assert.equal((await send('alice')).body.sent, 0);
+  invite.state = 'ringing';
+  invite.created = new Date(0).toISOString();
+  assert.equal((await send('alice')).body.sent, 0);
 });
