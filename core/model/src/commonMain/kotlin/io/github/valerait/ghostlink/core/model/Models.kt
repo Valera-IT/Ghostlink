@@ -267,6 +267,7 @@ data class Attachment(
     companion object {
         /** Полное фото: длинная сторона и потолок JPEG. Потолок ниже лимита Worker с запасом. */
         const val RECORDING_MAX_MS = 120_000L
+        const val VIDEO_MAX_MS = 300_000L
         const val RECORDING_MAX_BYTES = 12 * 1024 * 1024
         const val PHOTO_SIDE_PX = 1280
         const val PHOTO_MAX_BYTES = 512 * 1024

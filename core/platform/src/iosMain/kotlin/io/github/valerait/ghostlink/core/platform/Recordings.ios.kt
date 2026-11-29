@@ -237,7 +237,7 @@ actual fun rememberVideoRecorder(
                             runCatching {
                                 check(exporter.status == AVAssetExportSessionStatusCompleted)
                                 val duration = (CMTimeGetSeconds(asset.duration) * 1000).toLong()
-                                require(duration in 1..Attachment.RECORDING_MAX_MS)
+                                require(duration in 1..Attachment.VIDEO_MAX_MS)
                                 val data = checkNotNull(NSData.dataWithContentsOfURL(output))
                                 require(data.length.toLong() in 1L..Attachment.RECORDING_MAX_BYTES.toLong())
                                 val generator = AVAssetImageGenerator(asset).apply { appliesPreferredTrackTransform = true }
@@ -272,7 +272,7 @@ actual fun rememberVideoRecorder(
                 UIImagePickerController().apply {
                     sourceType = source
                     mediaTypes = listOf("public.movie")
-                    videoMaximumDuration = 120.0
+                    videoMaximumDuration = Attachment.VIDEO_MAX_MS / 1000.0
                     videoQuality = UIImagePickerControllerQualityTypeLow
                     this.delegate = delegate
                 }

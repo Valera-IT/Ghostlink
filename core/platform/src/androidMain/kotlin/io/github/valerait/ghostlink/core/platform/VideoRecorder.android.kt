@@ -151,7 +151,7 @@ private fun VideoRecordingDialog(onRecorded: (Recording) -> Unit, onCancel: () -
             Recorder
                 .Builder()
                 .setQualitySelector(QualitySelector.from(Quality.SD, FallbackStrategy.higherQualityOrLowerThan(Quality.SD)))
-                .setTargetVideoEncodingBitRate(600_000)
+                .setTargetVideoEncodingBitRate(200_000)
                 .build()
         val capture = VideoCapture.withOutput(recorder)
         var provider: ProcessCameraProvider? = null
@@ -180,7 +180,7 @@ private fun VideoRecordingDialog(onRecorded: (Recording) -> Unit, onCancel: () -
                     val options =
                         FileOutputOptions
                             .Builder(file)
-                            .setDurationLimitMillis(Attachment.RECORDING_MAX_MS)
+                            .setDurationLimitMillis(Attachment.VIDEO_MAX_MS)
                             .setFileSizeLimit(Attachment.RECORDING_MAX_BYTES.toLong())
                             .build()
                     recording =
@@ -252,7 +252,7 @@ private fun readVideo(file: File): Recording? =
         try {
             metadata.setDataSource(file.absolutePath)
             val duration = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
-            require(duration in 1..Attachment.RECORDING_MAX_MS)
+            require(duration in 1..Attachment.VIDEO_MAX_MS)
             val frame = checkNotNull(metadata.getFrameAtTime(0))
             val side = minOf(frame.width, frame.height)
             val square = Bitmap.createBitmap(frame, (frame.width - side) / 2, (frame.height - side) / 2, side, side)

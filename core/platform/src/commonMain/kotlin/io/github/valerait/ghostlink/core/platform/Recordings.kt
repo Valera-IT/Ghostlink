@@ -28,7 +28,7 @@ expect fun rememberAudioRecorder(
     onFailed: () -> Unit,
 ): AudioRecorder
 
-/** Системная камера с ограничением в 120 секунд
+/** Системная камера с ограничением в пять минут
 отмена ничего не отправляет. */
 @Composable
 expect fun rememberVideoRecorder(
