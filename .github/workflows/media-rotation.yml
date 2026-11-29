@@ -2,6 +2,8 @@ name: Media rotation
 on:
   schedule:
     - cron: '0 21 * * *'
+    # Recheck off the hour in case GitHub drops the midnight event.
+    - cron: '17 21 * * *'
   workflow_dispatch:
     inputs:
       apply:
