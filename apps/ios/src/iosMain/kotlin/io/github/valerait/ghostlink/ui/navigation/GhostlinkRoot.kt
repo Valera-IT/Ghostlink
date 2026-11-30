@@ -36,6 +36,8 @@ import io.github.valerait.ghostlink.feature.recovery.recoveryScreen
 import io.github.valerait.ghostlink.feature.settings.navigateToSettings
 import io.github.valerait.ghostlink.feature.settings.settingsScreens
 
+var startIosCall: ((String, String, String) -> Unit)? = null
+
 // Тот же граф, что в apps/android. В общий модуль вынесем вместе с третьим приложением (десктоп, этап 5).
 @Composable
 fun GhostlinkRoot(viewModel: RootViewModel) {
@@ -101,6 +103,7 @@ private fun MainNavHost(
         )
         chatScreens(
             navController = nav,
+            onCall = startIosCall,
             onGroupCreated = openChatFromList,
             onLeftGroup = { nav.popBackStack<ChatsRoute>(inclusive = false) },
         )

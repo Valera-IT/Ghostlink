@@ -62,10 +62,10 @@ class PhotoSenderTest {
         }
 
     @Test
-    fun videoUploadsPreviewSeparatelyAndRejectsMoreThanTwoMinutes() =
+    fun videoUploadsPreviewSeparatelyAndRejectsMoreThanFiveMinutes() =
         runTest {
             val s = setUp()
-            val video = PhotoDraft(byteArrayOf(1, 2), byteArrayOf(3), 384, 384, "video", 120_000)
+            val video = PhotoDraft(byteArrayOf(1, 2), byteArrayOf(3), 384, 384, "video", 300_000)
             s.sender.send(s.chat, s.me, video, caption = "")
             runCurrent()
             val attachment =
@@ -74,6 +74,9 @@ class PhotoSenderTest {
                     .first()
                     .single()
                     .attachment!!
+            kotlin.test.assertFailsWith<IllegalArgumentException> {
+                s.sender.send(s.chat, s.me, PhotoDraft(video.photo, byteArrayOf(3), 384, 384, "video", 300_001), caption = "")
+            }
             assertEquals("video", attachment.type)
             assertTrue(attachment.key != attachment.thumbKey)
             kotlin.test.assertFailsWith<IllegalArgumentException> {

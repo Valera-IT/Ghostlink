@@ -116,15 +116,15 @@ describe('голосовые и видеокружки', () => {
       size: 100000, width: 384, height: 384, duration: 120000, waveform: '182', ...extra };
   };
   const send = (a) => addDoc(messages('alice'), { senderId: 'alice', sentAt: serverTimestamp(), attachment: a });
-  test('участник отправляет голосовое и кружок до двух минут', async () => {
+  test('участник отправляет двухминутное голосовое и пятиминутный кружок', async () => {
     await seedChats();
     await assertSucceeds(send(recording('voice')));
-    await assertSucceeds(send(recording('video', { size: 12582912 })));
+    await assertSucceeds(send(recording('video', { duration: 300000, size: 12582912 })));
   });
   test('нельзя превышать длительность, размер и длину волны, ссылаться на чужие файлы', async () => {
     await seedChats();
     for (const type of ['voice', 'video']) {
-      await assertFails(send(recording(type, { duration: 120001 })));
+      await assertFails(send(recording(type, { duration: type === 'video' ? 300001 : 120001 })));
       await assertFails(send(recording(type, { duration: 0 })));
       await assertFails(send(recording(type, { size: 12582913 })));
       await assertFails(send(recording(type, { waveform: '1'.repeat(121) })));

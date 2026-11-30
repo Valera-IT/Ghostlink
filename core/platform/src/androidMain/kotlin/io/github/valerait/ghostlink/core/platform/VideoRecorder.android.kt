@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.util.Rational
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
@@ -58,10 +59,12 @@ import androidx.camera.video.Recording as CameraRecording
 
 @Composable
 actual fun rememberVideoRecorder(
+    fromGallery: Boolean,
     onRecorded: (Recording) -> Unit,
     onFailed: () -> Unit,
 ): () -> Unit {
     val context = LocalContext.current
+    if (fromGallery) return rememberGalleryVideoPicker(onRecorded, onFailed)
     var showing by remember { mutableStateOf(false) }
     val permission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
@@ -88,6 +91,49 @@ actual fun rememberVideoRecorder(
     }
 }
 
+@Composable
+private fun rememberGalleryVideoPicker(
+    onRecorded: (Recording) -> Unit,
+    onFailed: () -> Unit,
+): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val recorded by rememberUpdatedState(onRecorded)
+    val failed by rememberUpdatedState(onFailed)
+    val launcher =
+        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            scope.launch {
+                val result =
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            val file = File.createTempFile("gallery-", ".video", context.cacheDir)
+                            try {
+                                checkNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+                                    file.outputStream().use { output ->
+                                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                                        var total = 0L
+                                        while (true) {
+                                            val count = input.read(buffer)
+                                            if (count < 0) break
+                                            total += count
+                                            require(total <= Attachment.RECORDING_MAX_BYTES)
+                                            output.write(buffer, 0, count)
+                                        }
+                                    }
+                                }
+                                readVideo(file)
+                            } finally {
+                                file.delete()
+                            }
+                        }.onFailure { logWarning("Video", "Can't import selected video", it) }.getOrNull()
+                    }
+                if (result != null) recorded(result) else failed()
+            }
+        }
+    return { launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
+}
+
 /** CameraX пишет H.264 в MP4: формат не зависит от установленного приложения камеры. */
 @Suppress("MissingPermission") // Оба разрешения проверены перед открытием диалога.
 @Composable
@@ -110,7 +156,7 @@ private fun VideoRecordingDialog(onRecorded: (Recording) -> Unit, onCancel: () -
             Recorder
                 .Builder()
                 .setQualitySelector(QualitySelector.from(Quality.SD, FallbackStrategy.higherQualityOrLowerThan(Quality.SD)))
-                .setTargetVideoEncodingBitRate(600_000)
+                .setTargetVideoEncodingBitRate(200_000)
                 .build()
         val capture = VideoCapture.withOutput(recorder)
         var provider: ProcessCameraProvider? = null
@@ -139,7 +185,7 @@ private fun VideoRecordingDialog(onRecorded: (Recording) -> Unit, onCancel: () -
                     val options =
                         FileOutputOptions
                             .Builder(file)
-                            .setDurationLimitMillis(Attachment.RECORDING_MAX_MS)
+                            .setDurationLimitMillis(Attachment.VIDEO_MAX_MS)
                             .setFileSizeLimit(Attachment.RECORDING_MAX_BYTES.toLong())
                             .build()
                     recording =
@@ -211,7 +257,7 @@ private fun readVideo(file: File): Recording? =
         try {
             metadata.setDataSource(file.absolutePath)
             val duration = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
-            require(duration in 1..Attachment.RECORDING_MAX_MS)
+            require(duration in 1..Attachment.VIDEO_MAX_MS)
             val frame = checkNotNull(metadata.getFrameAtTime(0))
             val side = minOf(frame.width, frame.height)
             val square = Bitmap.createBitmap(frame, (frame.width - side) / 2, (frame.height - side) / 2, side, side)

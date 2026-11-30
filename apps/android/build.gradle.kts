@@ -150,6 +150,7 @@ dependencies {
     implementation(libs.firebase.crashlytics)
     // Push о новых сообщениях (этап 6): токен устройства и data-сообщения от Worker.
     implementation(libs.firebase.messaging)
+    implementation(libs.kotlinx.coroutines.play.services)
 
     testImplementation(project(":core:testing"))
     testImplementation(libs.junit)

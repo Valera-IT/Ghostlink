@@ -1,3 +1,4 @@
 "NSCameraUsageDescription" = "Камера нужна для сканирования QR-кодов, съёмки фото и записи видеокружков.";
 
 "NSMicrophoneUsageDescription" = "Микрофон нужен для записи голосовых сообщений и видеокружков.";
+"NSPhotoLibraryUsageDescription" = "Выберите видео из галереи для отправки в виде кружка.";

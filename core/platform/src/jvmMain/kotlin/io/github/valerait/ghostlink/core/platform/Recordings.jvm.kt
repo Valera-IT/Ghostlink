@@ -23,6 +23,7 @@ actual fun rememberAudioRecorder(
 
 @Composable
 actual fun rememberVideoRecorder(
+    fromGallery: Boolean,
     onRecorded: (Recording) -> Unit,
     onFailed: () -> Unit,
 ): () -> Unit = onFailed

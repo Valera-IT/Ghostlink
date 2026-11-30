@@ -32,6 +32,7 @@ targets:
           UIColorName: LaunchBackground
         CADisableMinimumFrameDurationOnPhone: true
         # Перевод — в iosApp/{en,ru}.lproj/InfoPlist.strings; системные диалоги берут язык устройства.
+        NSPhotoLibraryUsageDescription: Choose a video to send as a video message.
         NSCameraUsageDescription: The camera is used to scan QR codes, take photos and record video messages.
         NSMicrophoneUsageDescription: The microphone is used to record voice and video messages.
         CFBundleDevelopmentRegion: en
@@ -65,6 +66,7 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           config="$SRCROOT/GoogleService-Info.plist"
+          if [ "$CONFIGURATION" = Debug ]; then config="$SRCROOT/GoogleService-Info-dev.plist"; fi
           target="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/GoogleService-Info.plist"
           if [ -f "$config" ] && [ "$CONFIGURATION" != Demo ]; then cp "$config" "$target"; else rm -f "$target"; fi
       # Символы для отчётов Crashlytics, в том числе кадров Kotlin: фреймворк статический и живёт в бинарнике приложения.
@@ -96,6 +98,9 @@ targets:
         DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
         APP_DISPLAY_NAME: Ghostlink
       configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: io.github.valerait.ghostlink.dev
+          APP_DISPLAY_NAME: Ghostlink Dev
         Demo:
           PRODUCT_BUNDLE_IDENTIFIER: io.github.valerait.ghostlink.demo
           APP_DISPLAY_NAME: Ghostlink Demo

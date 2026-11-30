@@ -1,3 +1,4 @@
 "NSCameraUsageDescription" = "The camera is used to scan QR codes, take photos and record video messages.";
 
 "NSMicrophoneUsageDescription" = "The microphone is used to record voice and video messages.";
+"NSPhotoLibraryUsageDescription" = "Choose a video to send as a video message.";

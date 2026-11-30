@@ -19,6 +19,7 @@ apps/android/src/*/google-services.json
 
 # iOS: конфиг Firebase и всё, что xcodegen генерирует из project.yml
 apps/ios/iosApp/GoogleService-Info.plist
+apps/ios/iosApp/GoogleService-Info-dev.plist
 apps/ios/iosApp/*.xcodeproj/
 apps/ios/iosApp/iosApp/Info.plist
 

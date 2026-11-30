@@ -41,6 +41,10 @@ fun start(
     koin.get<DeviceRegistry>().start()
 }
 
+fun setCallHandler(handler: ((String, String, String) -> Unit)?) {
+    io.github.valerait.ghostlink.ui.navigation.startIosCall = handler
+}
+
 /** Весь UI — Compose Multiplatform. */
 @Suppress("FunctionName", "unused")
 fun MainViewController(): UIViewController = ComposeUIViewController { App() }

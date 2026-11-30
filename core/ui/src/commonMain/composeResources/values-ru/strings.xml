@@ -221,9 +221,11 @@
     <string name="platform_web">Браузер</string>
     <string name="platform_unknown">Устройство</string>
     <string name="chat_voice">Голосовое сообщение</string>
+    <string name="chat_video_camera">Снять видео</string>
+    <string name="chat_video_gallery">Видео из галереи</string>
     <string name="chat_video">Видеокружок</string>
     <string name="chat_record_hold">Удерживайте для записи · до 2 мин</string>
-    <string name="chat_record_failed">Не удалось записать. Повторите попытку. Максимум: 2 мин, 12 МБ.</string>
+    <string name="chat_record_failed">Не удалось записать. Повторите попытку. Голосовое — до 2 мин, видео — до 5 мин. Максимальный размер — 12 МБ.</string>
     <string name="chat_record_cancel">Отменить запись</string>
     <string name="chat_record_play">Воспроизвести запись</string>
     <string name="chat_record_unavailable">Запись временно недоступна</string>

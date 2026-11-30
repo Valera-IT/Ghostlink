@@ -15,12 +15,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -53,12 +57,14 @@ import io.github.valerait.ghostlink.core.domain.usecase.PhotoDraft
 import io.github.valerait.ghostlink.core.model.Attachment
 import io.github.valerait.ghostlink.core.model.ChatId
 import io.github.valerait.ghostlink.core.platform.AudioPlayback
+import io.github.valerait.ghostlink.core.platform.Recording
 import io.github.valerait.ghostlink.core.platform.RecordingPlayer
 import io.github.valerait.ghostlink.core.platform.rememberAudioPlayer
 import io.github.valerait.ghostlink.core.platform.rememberAudioRecorder
 import io.github.valerait.ghostlink.core.platform.rememberVideoRecorder
 import io.github.valerait.ghostlink.core.ui.resources.Res
 import io.github.valerait.ghostlink.core.ui.resources.chat_photo
+import io.github.valerait.ghostlink.core.ui.resources.chat_photo_attach
 import io.github.valerait.ghostlink.core.ui.resources.chat_record_cancel
 import io.github.valerait.ghostlink.core.ui.resources.chat_record_close
 import io.github.valerait.ghostlink.core.ui.resources.chat_record_hold
@@ -67,6 +73,8 @@ import io.github.valerait.ghostlink.core.ui.resources.chat_record_play
 import io.github.valerait.ghostlink.core.ui.resources.chat_record_progress
 import io.github.valerait.ghostlink.core.ui.resources.chat_record_unavailable
 import io.github.valerait.ghostlink.core.ui.resources.chat_video
+import io.github.valerait.ghostlink.core.ui.resources.chat_video_camera
+import io.github.valerait.ghostlink.core.ui.resources.chat_video_gallery
 import io.github.valerait.ghostlink.core.ui.resources.chat_voice
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -77,9 +85,12 @@ import org.koin.compose.koinInject
 @Composable
 internal fun RecordingControls(
     onAttach: (PhotoDraft) -> Unit,
+    onPickPhoto: () -> Unit,
     onFailed: () -> Unit,
+    onCall: (() -> Unit)? = null,
 ) {
     var holding by remember { mutableStateOf(false) }
+    var videoMenu by remember { mutableStateOf(false) }
     var elapsed by remember { mutableLongStateOf(0L) }
     val recorder =
         rememberAudioRecorder(onRecorded = {
@@ -89,10 +100,11 @@ internal fun RecordingControls(
             holding = false
             onFailed()
         })
-    val video =
-        rememberVideoRecorder(onRecorded = {
-            onAttach(PhotoDraft(it.bytes, it.thumbnail, it.width, it.height, "video", it.duration))
-        }, onFailed = onFailed)
+    val attachVideo: (Recording) -> Unit = {
+        onAttach(PhotoDraft(it.bytes, it.thumbnail, it.width, it.height, "video", it.duration))
+    }
+    val video = rememberVideoRecorder(onRecorded = attachVideo, onFailed = onFailed)
+    val gallery = rememberVideoRecorder(fromGallery = true, onRecorded = attachVideo, onFailed = onFailed)
     val lifecycle = koinInject<io.github.valerait.ghostlink.core.platform.AppLifecycle>()
     val foreground by lifecycle.isForeground.collectAsState()
     LaunchedEffect(foreground) {
@@ -133,11 +145,6 @@ internal fun RecordingControls(
                 tint = if (holding) MaterialTheme.colorScheme.error else LocalContentColor.current,
             )
         }
-        Text(
-            if (holding) recordingDuration(elapsed) else stringResource(Res.string.chat_record_hold),
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.weight(1f),
-        )
         if (holding) {
             IconButton(onClick = {
                 holding = false
@@ -146,7 +153,28 @@ internal fun RecordingControls(
                 Icon(Icons.Default.Close, stringResource(Res.string.chat_record_cancel))
             }
         } else {
-            IconButton(onClick = video) { Icon(Icons.Default.Videocam, stringResource(Res.string.chat_video)) }
+            IconButton(onClick = onPickPhoto) {
+                Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = stringResource(Res.string.chat_photo_attach))
+            }
+            if (onCall != null) {
+                IconButton(onClick = onCall) { Icon(Icons.Default.Call, contentDescription = "Аудиозвонок") }
+            }
+            Box {
+                IconButton(onClick = { videoMenu = true }) { Icon(Icons.Default.Videocam, stringResource(Res.string.chat_video)) }
+                DropdownMenu(expanded = videoMenu, onDismissRequest = { videoMenu = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(Res.string.chat_video_camera)) }, onClick = {
+                        videoMenu = false
+                        video()
+                    })
+                    DropdownMenuItem(text = { Text(stringResource(Res.string.chat_video_gallery)) }, onClick = {
+                        videoMenu = false
+                        gallery()
+                    })
+                }
+            }
+        }
+        Box(Modifier.weight(1f)) {
+            if (holding) Text(recordingDuration(elapsed), style = MaterialTheme.typography.labelMedium)
         }
     }
 }
@@ -178,14 +206,20 @@ internal fun RecordingMessage(
     val scope = rememberCoroutineScope()
     var bytes by remember(attachment.key) { mutableStateOf<ByteArray?>(null) }
     var loading by remember(attachment.key) { mutableStateOf(false) }
+    var progress by remember(attachment.key) { mutableStateOf<Float?>(null) }
     var failed by remember(attachment.key) { mutableStateOf(false) }
     val load: () -> Unit = {
         if (!loading) {
             scope.launch {
                 loading = true
+                progress = null
                 failed = false
                 try {
-                    if (bytes == null) bytes = media.download(chatId, attachment.key)
+                    if (bytes ==
+                        null
+                    ) {
+                        bytes = media.downloadWithProgress(chatId, attachment.key) { value -> scope.launch { progress = value } }
+                    }
                     if (attachment.type == "video") {
                         AudioPlayback.pause()
                         activeVideo = attachment.key
@@ -212,7 +246,7 @@ internal fun RecordingMessage(
         }, onLongClick = onLongPress),
     ) {
         if (attachment.type == "video") {
-            VideoMessageBody(chatId, attachment, bytes, loading, load)
+            VideoMessageBody(chatId, attachment, bytes, loading, progress, load)
         } else if (bytes != null) {
             InlineVoice(bytes!!, attachment.duration)
         } else {
@@ -224,7 +258,11 @@ internal fun RecordingMessage(
                         Icon(Icons.Default.PlayArrow, stringResource(Res.string.chat_record_play))
                     }
                 }
-                VoiceWaveform(attachment.waveform, Modifier.weight(1f).height(32.dp))
+                if (loading && progress != null) {
+                    Text(mediaTransferLabel(progress!!, attachment.size))
+                } else {
+                    VoiceWaveform(attachment.waveform, Modifier.weight(1f).height(32.dp))
+                }
                 Text(recordingDuration(attachment.duration), style = MaterialTheme.typography.labelSmall)
             }
         }
@@ -335,6 +373,7 @@ private fun VideoMessageBody(
     attachment: Attachment,
     bytes: ByteArray?,
     loading: Boolean,
+    progress: Float?,
     onLoad: () -> Unit,
 ) {
     Box(Modifier.size(220.dp).clip(CircleShape), contentAlignment = Alignment.Center) {
@@ -353,7 +392,24 @@ private fun VideoMessageBody(
                 )
             }
         }
-        if (loading) CircularProgressIndicator(Modifier.size(32.dp))
+        if (loading) {
+            if (progress == null) {
+                CircularProgressIndicator(Modifier.size(32.dp))
+            } else {
+                Surface(
+                    color =
+                        androidx.compose.ui.graphics.Color.Black
+                            .copy(alpha = .7f),
+                    shape = CircleShape,
+                ) {
+                    Text(
+                        mediaTransferLabel(progress, attachment.size),
+                        color = androidx.compose.ui.graphics.Color.White,
+                        modifier = Modifier.padding(8.dp),
+                    )
+                }
+            }
+        }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(recordingDuration(attachment.duration), style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
@@ -363,4 +419,19 @@ private fun VideoMessageBody(
             }
         }
     }
+}
+
+@Suppress("MagicNumber") // Binary units and one decimal digit.
+internal fun mediaTransferLabel(
+    progress: Float,
+    total: Int,
+): String {
+    val unit = if (total >= 1024 * 1024) 1024 * 1024 else 1024
+    val suffix = if (unit == 1024) "КБ" else "МБ"
+
+    fun amount(bytes: Long): String {
+        val tenths = (bytes * 10 / unit).coerceAtLeast(0)
+        return "${tenths / 10},${tenths % 10}"
+    }
+    return "${amount((total * progress.coerceIn(0f, 1f)).toLong())} / ${amount(total.toLong())} $suffix"
 }

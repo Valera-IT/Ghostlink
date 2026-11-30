@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { GOOGLE_KEYS_URL } from '../src/auth.js';
@@ -124,4 +125,44 @@ test('voice and video are signed with their MIME type and allow up to 12 MB', as
   assert.equal((await call('/media/upload', { chatId: 'alice_bob', sizes: [20], contentTypes: [] })).status, 400);
   assert.equal((await call('/media/upload', { chatId: 'alice_bob', sizes: [MAX_FILE_BYTES + 1], contentTypes: ['video/mp4'] })).status, 413);
   assert.equal((await call('/media/upload', { chatId: 'alice_bob', sizes: [MAX_FILE_BYTES] })).status, 413);
+});
+
+test('TURN credentials are time limited and issued only to chat members', async () => {
+  env.TURN_URL = 'turn:relay.example:3478';
+  env.TURN_SECRET = 'test-secret';
+  try {
+    assert.equal((await call('/calls/ice', { chatId: 'alice_bob' }, 'mallory')).status, 403);
+    const { body } = await call('/calls/ice', { chatId: 'alice_bob' });
+    const relay = body.iceServers[1];
+    const [expiry, uid] = relay.username.split(':');
+    assert.equal(uid, 'alice');
+    assert.ok(Math.abs(Number(expiry) - Date.now() / 1000 - 3600) < 2);
+    assert.equal(relay.credential, createHmac('sha1', env.TURN_SECRET).update(relay.username).digest('base64'));
+  } finally {
+    delete env.TURN_URL;
+    delete env.TURN_SECRET;
+  }
+});
+
+test('managed TURN exchanges the server key for temporary ICE servers', async () => {
+  const providerUrl = 'https://rtc.live.cloudflare.com/v1/turn/keys/test-key/credentials/generate-ice-servers';
+  const iceServers = [{ urls: ['turn:relay.example:3478'], username: 'temporary', credential: 'temporary-password' }];
+  const upstream = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (url !== providerUrl) return upstream(url, init);
+    assert.equal(init.headers.authorization, 'Bearer server-only');
+    assert.deepEqual(JSON.parse(init.body), { ttl: 3600 });
+    return Response.json({ iceServers });
+  };
+  try {
+    const request = new Request('https://worker.example/calls/ice', {
+      method: 'POST', headers: { authorization: 'Bearer ' + await idToken('alice') }, body: JSON.stringify({ chatId: 'alice_bob' }),
+    });
+    const result = await worker.fetch(request, { ...env, TURN_KEY_ID: 'test-key', TURN_KEY_API_TOKEN: 'server-only' });
+    assert.equal(result.status, 200);
+    assert.equal(result.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await result.json(), { iceServers });
+  } finally {
+    globalThis.fetch = upstream;
+  }
 });
