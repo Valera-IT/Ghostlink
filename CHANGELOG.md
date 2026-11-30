@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.7.0](https://github.com/Valera-IT/Ghostlink/compare/ghostlink-v0.6.1...ghostlink-v0.7.0) (2026-11-30)
+
+
+### Новое
+
+* **chat:** выбор видеокружков из галереи и лимит в пять минут ([#83](https://github.com/Valera-IT/Ghostlink/issues/83)) ([6b95474](https://github.com/Valera-IT/Ghostlink/commit/6b954742da8fd79a305e3434916e6b849c5d46a8))
+* добавить аудиозвонки и прогресс передачи медиа ([#85](https://github.com/Valera-IT/Ghostlink/issues/85)) ([6678a11](https://github.com/Valera-IT/Ghostlink/commit/6678a112fbf0fe53ec5823e7f7b291e73b70ba27))
+* ежедневная ротация вложений при 9,5 ГБ ([#81](https://github.com/Valera-IT/Ghostlink/issues/81)) ([c0bf1ab](https://github.com/Valera-IT/Ghostlink/commit/c0bf1abe3c9594c8c9e2543e0d2d482809b16ecf))
+
+
+### Исправления
+
+* add a second nightly media rotation check ([#84](https://github.com/Valera-IT/Ghostlink/issues/84)) ([24c7b2a](https://github.com/Valera-IT/Ghostlink/commit/24c7b2a8b5f6f6ce68c86cedee88565fd4afc30d))
+
 ## [0.6.1](https://github.com/Valera-IT/Ghostlink/compare/ghostlink-v0.6.0...ghostlink-v0.6.1) (2026-11-18)
 
 
