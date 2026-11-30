@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.BrokenImage
@@ -18,6 +19,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +61,7 @@ import io.github.valerait.ghostlink.core.ui.resources.chat_photo_source
 import io.github.valerait.ghostlink.core.ui.resources.chat_photo_unavailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.decodeToImageBitmap
 import org.jetbrains.compose.resources.stringResource
@@ -79,8 +83,9 @@ class ChatPhotos(
     suspend fun load(
         chatId: ChatId,
         key: MediaKey,
+        onProgress: (Float) -> Unit = {},
     ): ImageBitmap? =
-        cached(key) ?: decode(chatId, key)?.also { image ->
+        cached(key) ?: decode(chatId, key, onProgress)?.also { image ->
             images[key] = image
             // Превью ленты и пара открытых фото; давно не нужные уходят первыми.
             while (images.size > MAX_IMAGES) images.remove(images.keys.first())
@@ -90,9 +95,10 @@ class ChatPhotos(
     private suspend fun decode(
         chatId: ChatId,
         key: MediaKey,
+        onProgress: (Float) -> Unit,
     ): ImageBitmap? =
         try {
-            val jpeg = media.download(chatId, key)
+            val jpeg = media.downloadWithProgress(chatId, key, onProgress)
             withContext(Dispatchers.Default) { jpeg.decodeToImageBitmap() }
         } catch (e: CancellationException) {
             throw e
@@ -172,9 +178,11 @@ internal fun ChatPhoto(
     val photos = koinInject<ChatPhotos>()
     var image by remember(key) { mutableStateOf(photos.cached(key)) }
     var failed by remember(key) { mutableStateOf(false) }
+    var progress by remember(key) { mutableStateOf<Float?>(null) }
+    val scope = rememberCoroutineScope()
     LaunchedEffect(key) {
         if (image == null) {
-            image = photos.load(chatId, key)
+            image = photos.load(chatId, key) { value -> scope.launch { progress = value } }
             failed = image == null
         }
     }
@@ -183,9 +191,15 @@ internal fun ChatPhoto(
         when {
             shown != null -> Image(shown, contentDescription = null, contentScale = contentScale, modifier = Modifier.fillMaxSize())
             failed -> BrokenPhoto()
-            else -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+            progress == null -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
         }
-        if (image == null && shown != null && !failed) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+        if (image == null && !failed && progress != null) {
+            Surface(color = Color.Black.copy(alpha = .7f), shape = CircleShape) {
+                Text("${(progress!! * 100).toInt()}%", color = Color.White, modifier = Modifier.padding(6.dp))
+            }
+        } else if (image == null && shown != null && !failed) {
+            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+        }
     }
 }
 

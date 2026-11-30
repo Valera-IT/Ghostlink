@@ -36,6 +36,7 @@ data class OutgoingPhoto(
     val draft: PhotoDraft,
     val caption: String,
     val failed: Boolean = false,
+    val progress: Float? = null,
 )
 
 /**
@@ -102,7 +103,7 @@ class PhotoSender(
         scope.launch {
             val keys =
                 try {
-                    media.upload(
+                    media.uploadWithProgress(
                         photo.chatId,
                         if (photo.draft.type == "voice") listOf(photo.draft.photo) else listOf(photo.draft.photo, photo.draft.thumbnail),
                         if (photo.draft.type ==
@@ -120,6 +121,19 @@ class PhotoSender(
                                 },
                                 "image/jpeg",
                             )
+                        },
+                        onProgress = { progress ->
+                            pending.update { list ->
+                                list.map {
+                                    if (it.photo.id ==
+                                        photo.id
+                                    ) {
+                                        Pending(it.photo.copy(progress = progress), it.sender, it.replyTo, it.timer)
+                                    } else {
+                                        it
+                                    }
+                                }
+                            }
                         },
                     )
                 } catch (_: GhostlinkError) {
@@ -148,7 +162,15 @@ class PhotoSender(
         failed: Boolean,
     ) {
         pending.update { list ->
-            list.map { if (it.photo.id == id) Pending(it.photo.copy(failed = failed), it.sender, it.replyTo, it.timer) else it }
+            list.map {
+                if (it.photo.id ==
+                    id
+                ) {
+                    Pending(it.photo.copy(failed = failed, progress = null), it.sender, it.replyTo, it.timer)
+                } else {
+                    it
+                }
+            }
         }
     }
 }

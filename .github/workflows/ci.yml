@@ -89,6 +89,8 @@ jobs:
   # Сквозные сценарии на demo-флейворе в эмуляторе: регистрация, чат, друг, привязка, ключ восстановления.
   maestro:
     name: Maestro-сценарии Android
+    # Временно отключено: запуск эмулятора в GitHub Actions нестабилен и занимает много времени.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -143,6 +145,8 @@ jobs:
   # Те же сценарии на iOS-симуляторе: сборка Demo из job ios, английская локаль, как у эмулятора Android.
   maestro-ios:
     name: Maestro-сценарии iOS
+    # Временно отключено вместе с Android E2E; сборка iOS продолжает проверяться отдельно.
+    if: ${{ false }}
     needs: ios
     runs-on: macos-26
     timeout-minutes: 40

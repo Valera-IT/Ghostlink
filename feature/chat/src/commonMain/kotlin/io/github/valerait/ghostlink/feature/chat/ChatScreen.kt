@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -117,7 +116,6 @@ import io.github.valerait.ghostlink.core.ui.resources.chat_editing
 import io.github.valerait.ghostlink.core.ui.resources.chat_empty
 import io.github.valerait.ghostlink.core.ui.resources.chat_input_hint
 import io.github.valerait.ghostlink.core.ui.resources.chat_photo
-import io.github.valerait.ghostlink.core.ui.resources.chat_photo_attach
 import io.github.valerait.ghostlink.core.ui.resources.chat_photo_discard
 import io.github.valerait.ghostlink.core.ui.resources.chat_photo_failed
 import io.github.valerait.ghostlink.core.ui.resources.chat_photo_not_sent
@@ -138,11 +136,13 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
+@Suppress("CyclomaticComplexMethod") // The screen coordinates independent chat interactions.
 @Composable
 fun ChatScreen(
     onBack: () -> Unit,
     onGroupInfo: () -> Unit,
     viewModel: ChatViewModel = koinViewModel(),
+    onCall: ((String, String, String) -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val now by rememberNow()
@@ -213,7 +213,9 @@ fun ChatScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                actions = { DisappearingMenu(state.disappearing) { viewModel.onAction(ChatAction.SetDisappearing(it)) } },
+                actions = {
+                    DisappearingMenu(state.disappearing) { viewModel.onAction(ChatAction.SetDisappearing(it)) }
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.action_back))
@@ -228,6 +230,14 @@ fun ChatScreen(
                 if (state.editing == null && state.attachedPhoto == null) {
                     RecordingControls(
                         onAttach = { viewModel.onAction(ChatAction.AttachPhoto(it)) },
+                        onPickPhoto = pickPhoto,
+                        onCall =
+                            state.partner?.takeIf { state.group == null && onCall != null }?.let { partner ->
+                                {
+                                    onCall?.invoke(state.chatId.value, partner.id.value, partner.name)
+                                    Unit
+                                }
+                            },
                         onFailed = { scope.launch { snackbar.showSnackbar(recordingFailed) } },
                     )
                 }
@@ -235,7 +245,6 @@ fun ChatScreen(
                     replyingTo = state.replyingTo,
                     editing = state.editing,
                     attachedPhoto = state.attachedPhoto,
-                    onPickPhoto = pickPhoto,
                     onRemovePhoto = { viewModel.onAction(ChatAction.RemoveAttachedPhoto) },
                     replyAuthor = { if (it.mine) you else nameOf(it.message.senderId) },
                     onCancelReply = { viewModel.onAction(ChatAction.CancelReply) },
@@ -513,7 +522,6 @@ private fun MessageInput(
     replyingTo: MessageItem?,
     editing: MessageItem?,
     attachedPhoto: PhotoDraft?,
-    onPickPhoto: () -> Unit,
     onRemovePhoto: () -> Unit,
     replyAuthor: (MessageItem) -> String,
     onCancelReply: () -> Unit,
@@ -573,12 +581,6 @@ private fun MessageInput(
                         .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
-                // Правка меняет только текст: фото к исправляемому сообщению не прикрепить.
-                if (editing == null) {
-                    IconButton(onClick = onPickPhoto, modifier = Modifier.size(56.dp)) {
-                        Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = stringResource(Res.string.chat_photo_attach))
-                    }
-                }
                 TextField(
                     value = text,
                     onValueChange = {

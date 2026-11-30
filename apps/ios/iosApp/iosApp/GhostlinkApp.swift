@@ -9,6 +9,7 @@ import GhostlinkKit
 struct GhostlinkApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var calls = AudioCalls()
 
     init() {
         // Конфиг Firebase лежит в бандле, только если GoogleService-Info.plist был рядом с project.yml при сборке.
@@ -23,9 +24,55 @@ struct GhostlinkApp: App {
         )
     }
 
+    private func callButton(_ title: String, icon: String, color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 10) {
+                Image(systemName: icon).font(.system(size: 28, weight: .semibold))
+                    .frame(width: 72, height: 72).background(color, in: Circle())
+                Text(title).font(.caption)
+            }.foregroundStyle(.white)
+        }.accessibilityLabel(title)
+    }
+
     var body: some Scene {
         WindowGroup {
             ComposeView()
+                .onAppear {
+                    GhostlinkKt.setCallHandler { chat, peer, name in calls.call(chat: chat, peer: peer, name: name) }
+                    if FirebaseApp.app() != nil { calls.observe() }
+                }
+                .fullScreenCover(isPresented: $calls.active, onDismiss: { calls.end() }) {
+                    ZStack {
+                        Color(red: 0.06, green: 0.06, blue: 0.08).ignoresSafeArea()
+                        VStack(spacing: 20) {
+                            Spacer()
+                            Group {
+                                if let avatar = calls.avatar {
+                                    Image(uiImage: avatar).resizable().scaledToFill()
+                                } else {
+                                    Circle().fill(Color.gray.opacity(0.65))
+                                        .overlay(Text(String(calls.name.prefix(1)).uppercased()).font(.system(size: 64, weight: .semibold)))
+                                }
+                            }.frame(width: 200, height: 200).clipShape(Circle()).foregroundStyle(.white)
+                            Text(calls.name).font(.largeTitle.bold()).foregroundStyle(.white)
+                            Text(calls.status).foregroundStyle(.white.opacity(0.7))
+                            Spacer()
+                            if calls.incoming {
+                                HStack(spacing: 80) {
+                                    callButton("Отклонить", icon: "phone.down.fill", color: .red) { calls.end() }
+                                    callButton("Ответить", icon: "phone.fill", color: .green) { calls.start() }
+                                }
+                            } else {
+                                HStack(spacing: 40) {
+                                    callButton(calls.muted ? "Включить" : "Микрофон", icon: calls.muted ? "mic.slash.fill" : "mic.fill", color: .gray) { calls.toggleMute() }
+                                    callButton("Динамик", icon: "speaker.wave.2.fill", color: .gray) { calls.speaker() }
+                                    callButton("Завершить", icon: "phone.down.fill", color: .red) { calls.end() }
+                                }
+                            }
+                            Spacer().frame(height: 48)
+                        }
+                    }.interactiveDismissDisabled()
+                }
                 .ignoresSafeArea(.all)
                 .onOpenURL { url in GhostlinkKt.openUrl(url: url.absoluteString) }
         }
