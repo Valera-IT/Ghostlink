@@ -9,6 +9,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.valerait.ghostlink.core.data.DeviceRegistry
 import io.github.valerait.ghostlink.core.data.PresenceTracker
 import io.github.valerait.ghostlink.core.designsystem.GhostlinkTheme
+import io.github.valerait.ghostlink.core.domain.repository.ChatRepository
+import io.github.valerait.ghostlink.core.domain.usecase.recordCallHistory
+import io.github.valerait.ghostlink.core.model.ChatId
+import io.github.valerait.ghostlink.core.model.UserId
 import io.github.valerait.ghostlink.core.platform.DeepLinks
 import io.github.valerait.ghostlink.core.ui.AppConfig
 import io.github.valerait.ghostlink.core.ui.AvatarPhotos
@@ -17,6 +21,8 @@ import io.github.valerait.ghostlink.data.settings.LanguagePreferences
 import io.github.valerait.ghostlink.data.settings.ThemePreferences
 import io.github.valerait.ghostlink.di.appModules
 import io.github.valerait.ghostlink.ui.navigation.GhostlinkRoot
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.context.startKoin
@@ -43,6 +49,14 @@ fun start(
 
 fun setCallHandler(handler: ((String, String, String) -> Unit)?) {
     io.github.valerait.ghostlink.ui.navigation.startIosCall = handler
+}
+
+fun saveCallHistory(chat: String, sender: String, startedAt: String, durationSeconds: Long, status: String) {
+    val koin = KoinPlatform.getKoin()
+    val chats = koin.get<ChatRepository>()
+    koin.get<CoroutineScope>().launch {
+        recordCallHistory(chats, ChatId(chat), UserId(sender), startedAt, durationSeconds, status)
+    }
 }
 
 /** Весь UI — Compose Multiplatform. */

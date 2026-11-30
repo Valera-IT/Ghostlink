@@ -155,7 +155,7 @@ private fun VideoRecordingDialog(onRecorded: (Recording) -> Unit, onCancel: () -
         val recorder =
             Recorder
                 .Builder()
-                .setQualitySelector(QualitySelector.from(Quality.SD, FallbackStrategy.higherQualityOrLowerThan(Quality.SD)))
+                .setQualitySelector(QualitySelector.from(Quality.HD, FallbackStrategy.higherQualityOrLowerThan(Quality.HD)))
                 .setTargetVideoEncodingBitRate(200_000)
                 .build()
         val capture = VideoCapture.withOutput(recorder)

@@ -120,11 +120,12 @@ describe('голосовые и видеокружки', () => {
     await seedChats();
     await assertSucceeds(send(recording('voice')));
     await assertSucceeds(send(recording('video', { duration: 300000, size: 12582912 })));
+    await assertSucceeds(send(recording('video_square', { duration: 300000, size: 12582912 })));
   });
   test('нельзя превышать длительность, размер и длину волны, ссылаться на чужие файлы', async () => {
     await seedChats();
-    for (const type of ['voice', 'video']) {
-      await assertFails(send(recording(type, { duration: type === 'video' ? 300001 : 120001 })));
+    for (const type of ['voice', 'video', 'video_square']) {
+      await assertFails(send(recording(type, { duration: type === 'voice' ? 120001 : 300001 })));
       await assertFails(send(recording(type, { duration: 0 })));
       await assertFails(send(recording(type, { size: 12582913 })));
       await assertFails(send(recording(type, { waveform: '1'.repeat(121) })));

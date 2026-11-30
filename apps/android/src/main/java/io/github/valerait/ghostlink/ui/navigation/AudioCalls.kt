@@ -64,11 +64,19 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
+import io.github.valerait.ghostlink.core.domain.repository.ChatRepository
+import io.github.valerait.ghostlink.core.domain.usecase.recordCallHistory
+import io.github.valerait.ghostlink.core.model.ChatId
+import io.github.valerait.ghostlink.core.model.UserId
 import io.github.valerait.ghostlink.core.ui.Avatar
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.DateFormat
+import java.util.Date
 import java.util.UUID
 
 @Suppress("MagicNumber") // Ringing expires after 30 seconds.
@@ -79,6 +87,8 @@ private class AudioCall(
     val offer: String? = null,
     val expires: Long = System.currentTimeMillis() + 30_000,
 ) {
+    val startedAt = Date()
+    var connectedAt: Long? = null
     val device = UUID.randomUUID().toString()
     var name by mutableStateOf(peer)
     var avatarVersion by mutableStateOf<Long?>(null)
@@ -122,6 +132,8 @@ internal fun rememberAudioCalls(): ((String, String, String) -> Unit)? {
     if (FirebaseApp.getApps(context).isEmpty()) return null
     val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return null
     val db = FirebaseFirestore.getInstance()
+    val chats = koinInject<ChatRepository>()
+    val appScope = koinInject<CoroutineScope>()
     var active by remember(uid) { mutableStateOf<AudioCall?>(null) }
 
     fun end(
@@ -130,6 +142,18 @@ internal fun rememberAudioCalls(): ((String, String, String) -> Unit)? {
         reason: String? = null,
     ) {
         if (active !== call) return
+        if (call.offer == null) {
+            val connectedAt = call.connectedAt
+            val duration = connectedAt?.let { (SystemClock.elapsedRealtime() - it) / 1000 } ?: 0
+            val status = when {
+                connectedAt != null -> "Завершён"
+                reason != null -> reason
+                signal -> "Отменён"
+                else -> "Завершён до соединения"
+            }
+            val startedAt = DateFormat.getTimeInstance(DateFormat.SHORT).format(call.startedAt)
+            appScope.launch { recordCallHistory(chats, ChatId(call.chat), UserId(uid), startedAt, duration, status) }
+        }
         call.close(signal)
         active = null
         reason?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
@@ -237,7 +261,10 @@ internal fun rememberAudioCalls(): ((String, String, String) -> Unit)? {
                             }
                         }, { state ->
                             when (state) {
-                                "connected" -> call.connected = true
+                                "connected" -> {
+                                    if (call.connectedAt == null) call.connectedAt = SystemClock.elapsedRealtime()
+                                    call.connected = true
+                                }
                                 "failed", "closed" -> fail()
                             }
                         })
@@ -322,7 +349,11 @@ internal fun rememberAudioCalls(): ((String, String, String) -> Unit)? {
                                 call.muted = !call.muted
                                 call.engine?.evaluateJavascript("mute(" + call.muted + ")", null)
                             }
-                            CallControl(if (speaker) "К уху" else "Динамик", Icons.Default.VolumeUp, Color.DarkGray) { speaker = !speaker }
+                            CallControl(
+                                if (speaker) "К уху" else "Динамик",
+                                Icons.Default.VolumeUp,
+                                if (speaker) Color(0xFF007AFF) else Color.DarkGray,
+                            ) { speaker = !speaker }
                             CallControl("Завершить", Icons.Default.CallEnd, Color(0xFFD93636)) { end(call, true) }
                         }
                     }
@@ -353,7 +384,7 @@ private fun CallControl(
     onClick: () -> Unit,
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        IconButton(onClick = onClick, modifier = Modifier.size(64.dp).background(color, CircleShape)) {
+        IconButton(onClick = onClick, modifier = Modifier.size(72.dp).background(color, CircleShape)) {
             Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(28.dp))
         }
         Spacer(Modifier.height(10.dp))

@@ -1,4 +1,5 @@
 import SwiftUI
+import GhostlinkKit
 import FirebaseAuth
 import FirebaseFirestore
 import WebKit
@@ -12,6 +13,7 @@ final class AudioCalls: NSObject, ObservableObject, WKScriptMessageHandler, WKNa
     @Published var incoming = false
     @Published var active = false
     @Published var muted = false
+    @Published private(set) var speakerEnabled = false
     private var db: Firestore { Firestore.firestore() }
     private var ref: DocumentReference?
     private var listener: ListenerRegistration?
@@ -23,6 +25,9 @@ final class AudioCalls: NSObject, ObservableObject, WKScriptMessageHandler, WKNa
     private var peer = ""
     private let device = UUID().uuidString
     private var accepted = false
+    private var connected = false
+    private var outgoingStartedAt: Date?
+    private var connectedAt: TimeInterval?
     private var iceServers: [[String: Any]] = [["urls": "stun:stun.cloudflare.com:3478"]]
     private var expiry: Task<Void, Never>?
 
@@ -38,7 +43,11 @@ final class AudioCalls: NSObject, ObservableObject, WKScriptMessageHandler, WKNa
     private func observeIncoming() {
         guard let uid = Auth.auth().currentUser?.uid, incomingListener == nil else { return }
         incomingListener = db.collection("calls").whereField("callee", isEqualTo: uid).whereField("state", isEqualTo: "ringing")
-            .addSnapshotListener { [weak self] snapshot, _ in
+            .addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
+                if let error {
+                    NSLog("Ghostlink call: incoming listener failed (code %ld)", (error as NSError).code)
+                    return
+                }
                 guard let self, !self.active, let snapshot, !snapshot.metadata.isFromCache else { return }
                 for doc in snapshot.documents {
                     let data = doc.data()
@@ -57,6 +66,7 @@ final class AudioCalls: NSObject, ObservableObject, WKScriptMessageHandler, WKNa
     func call(chat: String, peer: String, name: String) {
         guard !active, Auth.auth().currentUser != nil else { return }
         self.chat = chat; self.peer = peer; self.name = name; offer = nil
+        outgoingStartedAt = Date()
         loadProfile(peer: peer)
         ref = db.collection("calls").document(); status = "Вызов…"; active = true; incoming = false
         timeout(seconds: 30); start()
@@ -87,6 +97,7 @@ final class AudioCalls: NSObject, ObservableObject, WKScriptMessageHandler, WKNa
                 do {
                     try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth])
                     try AVAudioSession.sharedInstance().setActive(true)
+                    self.applyAudioRoute()
                 } catch { self.end(); return }
                 Task {
                     if let response = await self.worker("ice", fields: ["chatId": self.chat]),
@@ -136,9 +147,15 @@ final class AudioCalls: NSObject, ObservableObject, WKScriptMessageHandler, WKNa
         if let state = data["state"] {
             NSLog("Ghostlink call: state %@", state)
             if state.hasPrefix("error:") { status = "Ошибка соединения"; return }
-            if state == "microphone-ready" && muted { web?.evaluateJavaScript("mute(true)") }
-            if state == "connected" { status = "Разговор"; expiry?.cancel() }
-            if state == "failed" { end() }
+            if state == "microphone-ready" {
+                applyAudioRoute()
+                if muted { web?.evaluateJavaScript("mute(true)") }
+            }
+            if state == "connected" {
+                if connectedAt == nil { connectedAt = ProcessInfo.processInfo.systemUptime }
+                connected = true; status = "Разговор"; expiry?.cancel()
+            }
+            if state == "failed" { end(reason: "WebRTC failed") }
         }
         guard let sdp = data["description"], let ref, let uid = Auth.auth().currentUser?.uid else { return }
         if offer == nil {
@@ -159,10 +176,11 @@ final class AudioCalls: NSObject, ObservableObject, WKScriptMessageHandler, WKNa
             guard let self, self.active else { return }
             guard error == nil, let snap else { self.end(signal: false); return }
             if snap.metadata.isFromCache || snap.metadata.hasPendingWrites { return }
-            guard snap.exists, let data = snap.data() else { self.end(signal: false); return }
+            guard snap.exists, let data = snap.data() else { self.end(signal: false, reason: "call removed"); return }
             if data["state"] as? String == "accepted", !self.accepted {
                 if self.offer != nil && data["device"] as? String != self.device { self.end(signal: false); return }
-                self.accepted = true; self.status = "Соединение…"; self.timeout(seconds: 25)
+                self.accepted = true
+                if !self.connected { self.status = "Соединение…"; self.timeout(seconds: 25) }
                 if self.offer == nil, let answer = data["answer"] as? String { self.web?.evaluateJavaScript("answer(\(self.json(answer)))") }
             }
         }
@@ -186,13 +204,45 @@ final class AudioCalls: NSObject, ObservableObject, WKScriptMessageHandler, WKNa
         expiry?.cancel()
         expiry = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
-            if !Task.isCancelled { self?.end() }
+            guard !Task.isCancelled, let self, !self.connected else { return }
+            self.end(reason: "setup timeout")
         }
     }
     func toggleMute() { muted.toggle(); web?.evaluateJavaScript("mute(\(muted))") }
-    func speaker() { try? AVAudioSession.sharedInstance().overrideOutputAudioPort(.speaker) }
-    func end(signal: Bool = true) {
+    func toggleSpeaker() {
+        speakerEnabled.toggle()
+        applyAudioRoute()
+    }
+
+    private func applyAudioRoute() {
+        let session = AVAudioSession.sharedInstance()
+        do {
+            // WebKit can change the session when capture starts.
+            if session.category != .playAndRecord || session.mode != .voiceChat ||
+                session.categoryOptions.contains(.defaultToSpeaker) {
+                try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth])
+            }
+            try session.overrideOutputAudioPort(speakerEnabled ? .speaker : .none)
+        } catch {
+            speakerEnabled = session.currentRoute.outputs.contains { $0.portType == .builtInSpeaker }
+            NSLog("Ghostlink call: audio route change failed (%ld)", (error as NSError).code)
+        }
+    }
+    func end(signal: Bool = true, reason: String = "local or signaling callback") {
         guard active else { return }
+        if let startedAt = outgoingStartedAt, let uid = Auth.auth().currentUser?.uid {
+            let duration = connectedAt.map { Int64(max(0, ProcessInfo.processInfo.systemUptime - $0)) } ?? 0
+            let outcome: String
+            if connected { outcome = "Завершён" }
+            else if reason == "setup timeout" { outcome = accepted ? "Не удалось установить соединение" : "Нет ответа" }
+            else if reason == "WebRTC failed" { outcome = "Не удалось установить соединение" }
+            else { outcome = signal ? "Отменён" : "Завершён до соединения" }
+            GhostlinkKt.saveCallHistory(chat: chat, sender: uid,
+                startedAt: DateFormatter.localizedString(from: startedAt, dateStyle: .none, timeStyle: .short),
+                durationSeconds: duration, status: outcome)
+        }
+        outgoingStartedAt = nil; connectedAt = nil
+        NSLog("Ghostlink call: ended (%@)", reason)
         active = false; expiry?.cancel(); listener?.remove(); listener = nil
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "call"); web?.removeFromSuperview(); web = nil
         if signal, let ref {
@@ -203,7 +253,9 @@ final class AudioCalls: NSObject, ObservableObject, WKScriptMessageHandler, WKNa
                 return nil
             }) { _, _ in }
         }
-        ref = nil; offer = nil; accepted = false; muted = false; avatar = nil
+        ref = nil; offer = nil; accepted = false; connected = false; muted = false; avatar = nil
+        speakerEnabled = false
+        try? AVAudioSession.sharedInstance().overrideOutputAudioPort(.none)
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }

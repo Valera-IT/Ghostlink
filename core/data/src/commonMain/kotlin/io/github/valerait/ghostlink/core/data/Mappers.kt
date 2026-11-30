@@ -101,7 +101,7 @@ internal fun ReplyTo.toDto() = ReplyToDto(id = id.value, senderId = senderId.val
 
 /** Вложение незнакомого типа (из будущей версии) или без файлов не показываем: сообщение остаётся текстом. */
 internal fun AttachmentDto.toAttachment(): Attachment? =
-    if (type !in listOf(PHOTO_TYPE, "voice", "video") || key.isEmpty() || thumbKey.isEmpty()) {
+    if (type !in listOf(PHOTO_TYPE, "voice", "video", "video_square") || key.isEmpty() || thumbKey.isEmpty()) {
         null
     } else {
         Attachment(

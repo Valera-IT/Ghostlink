@@ -77,10 +77,10 @@ class PhotoSender(
         replyTo: Message? = null,
         timer: DisappearingTimer? = null,
     ) {
-        require(draft.type in listOf("photo", "voice", "video"))
+        require(draft.type in listOf("photo", "voice", "video", "video_square"))
         require(draft.photo.size in 1..MediaStore.MAX_FILE_BYTES)
         if (draft.type == "voice") require(draft.duration in 1..Attachment.RECORDING_MAX_MS)
-        if (draft.type == "video") require(draft.duration in 1..Attachment.VIDEO_MAX_MS)
+        if (draft.type in listOf("video", "video_square")) require(draft.duration in 1..Attachment.VIDEO_MAX_MS)
         val photo = OutgoingPhoto("photo-${nextId++}", chatId, draft, normalizeMessageText(caption).orEmpty())
         val reply = replyTo?.takeUnless { it.pending }?.let(ReplyTo::of)
         val item = Pending(photo, sender, reply, timer)
@@ -112,9 +112,7 @@ class PhotoSender(
                             listOf("audio/mp4")
                         } else {
                             listOf(
-                                if (photo.draft.type ==
-                                    "video"
-                                ) {
+                                if (photo.draft.type in listOf("video", "video_square")) {
                                     "video/mp4"
                                 } else {
                                     "image/jpeg"
