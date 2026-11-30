@@ -31,6 +31,7 @@ import platform.AVFAudio.AVNumberOfChannelsKey
 import platform.AVFAudio.AVSampleRateKey
 import platform.AVFAudio.setActive
 import platform.AVFoundation.AVAssetExportPresetLowQuality
+import platform.AVFoundation.AVAssetExportPresetMediumQuality
 import platform.AVFoundation.AVAssetExportSession
 import platform.AVFoundation.AVAssetExportSessionStatusCompleted
 import platform.AVFoundation.AVAssetImageGenerator
@@ -58,7 +59,7 @@ import platform.UIKit.UIImage
 import platform.UIKit.UIImagePickerController
 import platform.UIKit.UIImagePickerControllerDelegateProtocol
 import platform.UIKit.UIImagePickerControllerMediaURL
-import platform.UIKit.UIImagePickerControllerQualityTypeLow
+import platform.UIKit.UIImagePickerControllerQualityTypeHigh
 import platform.UIKit.UIImagePickerControllerSourceType
 import platform.UIKit.UINavigationControllerDelegateProtocol
 import platform.darwin.NSObject
@@ -224,37 +225,50 @@ actual fun rememberVideoRecorder(
                     }
                     val asset = AVURLAsset.URLAssetWithURL(url, null)
                     val output = NSURL.fileURLWithPath(NSTemporaryDirectory() + NSUUID().UUIDString + ".mp4")
-                    val exporter = AVAssetExportSession(asset, AVAssetExportPresetLowQuality)
-                    if (exporter == null) {
-                        failed()
-                        return
+                    fun export(preset: String) {
+                        val exporter = AVAssetExportSession(asset, preset)
+                        if (exporter == null) {
+                            if (!fromGallery) NSFileManager.defaultManager.removeItemAtURL(url, null)
+                            failed()
+                            return
+                        }
+                        exporter.outputURL = output
+                        exporter.outputFileType = AVFileTypeMPEG4
+                        exporter.shouldOptimizeForNetworkUse = true
+                        exporter.exportAsynchronouslyWithCompletionHandler {
+                            val data = NSData.dataWithContentsOfURL(output)
+                            if (preset == AVAssetExportPresetMediumQuality &&
+                                (exporter.status != AVAssetExportSessionStatusCompleted ||
+                                    data == null || data.length.toLong() > Attachment.RECORDING_MAX_BYTES)
+                            ) {
+                                NSFileManager.defaultManager.removeItemAtURL(output, null)
+                                export(AVAssetExportPresetLowQuality)
+                                return@exportAsynchronouslyWithCompletionHandler
+                            }
+                            val result =
+                                runCatching {
+                                    check(exporter.status == AVAssetExportSessionStatusCompleted)
+                                    val duration = (CMTimeGetSeconds(asset.duration) * 1000).toLong()
+                                    require(duration in 1..Attachment.VIDEO_MAX_MS)
+                                    val data = checkNotNull(data)
+                                    require(data.length.toLong() in 1L..Attachment.RECORDING_MAX_BYTES.toLong())
+                                    val generator = AVAssetImageGenerator(asset).apply { appliesPreferredTrackTransform = true }
+                                    val cgImage = checkNotNull(generator.copyCGImageAtTime(CMTimeMake(0, 1), null, null))
+                                    try {
+                                        val image = UIImage.imageWithCGImage(cgImage)
+                                        val size = image.size.useContents { width.toInt() to height.toInt() }
+                                        val thumbnail = checkNotNull(image.render(320, true).toJpeg(75))
+                                        Recording(data.toByteArray(), duration, thumbnail = thumbnail, width = size.first, height = size.second)
+                                    } finally {
+                                        CGImageRelease(cgImage)
+                                    }
+                                }.onFailure { logWarning("Video", "Can't prepare video", it) }.getOrNull()
+                            if (!fromGallery) NSFileManager.defaultManager.removeItemAtURL(url, null)
+                            NSFileManager.defaultManager.removeItemAtURL(output, null)
+                            dispatch_async(dispatch_get_main_queue()) { if (result != null) recorded(result) else failed() }
+                        }
                     }
-                    exporter.outputURL = output
-                    exporter.outputFileType = AVFileTypeMPEG4
-                    exporter.shouldOptimizeForNetworkUse = true
-                    exporter.exportAsynchronouslyWithCompletionHandler {
-                        val result =
-                            runCatching {
-                                check(exporter.status == AVAssetExportSessionStatusCompleted)
-                                val duration = (CMTimeGetSeconds(asset.duration) * 1000).toLong()
-                                require(duration in 1..Attachment.VIDEO_MAX_MS)
-                                val data = checkNotNull(NSData.dataWithContentsOfURL(output))
-                                require(data.length.toLong() in 1L..Attachment.RECORDING_MAX_BYTES.toLong())
-                                val generator = AVAssetImageGenerator(asset).apply { appliesPreferredTrackTransform = true }
-                                val cgImage = checkNotNull(generator.copyCGImageAtTime(CMTimeMake(0, 1), null, null))
-                                try {
-                                    val image = UIImage.imageWithCGImage(cgImage)
-                                    val size = image.size.useContents { width.toInt() to height.toInt() }
-                                    val thumbnail = checkNotNull(image.render(320, true).toJpeg(75))
-                                    Recording(data.toByteArray(), duration, thumbnail = thumbnail, width = size.first, height = size.second)
-                                } finally {
-                                    CGImageRelease(cgImage)
-                                }
-                            }.onFailure { logWarning("Video", "Can't prepare video", it) }.getOrNull()
-                        if (!fromGallery) NSFileManager.defaultManager.removeItemAtURL(url, null)
-                        NSFileManager.defaultManager.removeItemAtURL(output, null)
-                        dispatch_async(dispatch_get_main_queue()) { if (result != null) recorded(result) else failed() }
-                    }
+                    export(AVAssetExportPresetMediumQuality)
                 }
             }
         }
@@ -273,7 +287,7 @@ actual fun rememberVideoRecorder(
                     sourceType = source
                     mediaTypes = listOf("public.movie")
                     videoMaximumDuration = Attachment.VIDEO_MAX_MS / 1000.0
-                    videoQuality = UIImagePickerControllerQualityTypeLow
+                    videoQuality = UIImagePickerControllerQualityTypeHigh
                     this.delegate = delegate
                 }
             topViewController()?.presentViewController(picker, true, null) ?: failed()

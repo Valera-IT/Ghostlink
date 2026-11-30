@@ -221,6 +221,8 @@
     <string name="platform_web">Браузер</string>
     <string name="platform_unknown">Устройство</string>
     <string name="chat_voice">Голосовое сообщение</string>
+    <string name="chat_video_circle">Видеокружок</string>
+    <string name="chat_video_square">Квадратное видео</string>
     <string name="chat_video_camera">Снять видео</string>
     <string name="chat_video_gallery">Видео из галереи</string>
     <string name="chat_video">Видеокружок</string>

@@ -229,6 +229,8 @@
     <string name="platform_web">Browser</string>
     <string name="platform_unknown">Device</string>
     <string name="chat_voice">Voice message</string>
+    <string name="chat_video_circle">Video circle</string>
+    <string name="chat_video_square">Square video</string>
     <string name="chat_video_camera">Record video</string>
     <string name="chat_video_gallery">Video from gallery</string>
     <string name="chat_video">Video message</string>

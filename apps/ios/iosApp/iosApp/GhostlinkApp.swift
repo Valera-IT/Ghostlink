@@ -65,7 +65,9 @@ struct GhostlinkApp: App {
                             } else {
                                 HStack(spacing: 40) {
                                     callButton(calls.muted ? "Включить" : "Микрофон", icon: calls.muted ? "mic.slash.fill" : "mic.fill", color: .gray) { calls.toggleMute() }
-                                    callButton("Динамик", icon: "speaker.wave.2.fill", color: .gray) { calls.speaker() }
+                                    callButton(calls.speakerEnabled ? "К уху" : "Динамик",
+                                               icon: calls.speakerEnabled ? "speaker.wave.2.fill" : "speaker.fill",
+                                               color: calls.speakerEnabled ? .blue : .gray) { calls.toggleSpeaker() }
                                     callButton("Завершить", icon: "phone.down.fill", color: .red) { calls.end() }
                                 }
                             }

@@ -181,7 +181,7 @@ export function resetPushCaches() {
 }
 
 function recordingPreview(attachment) {
-  if (!['voice', 'video'].includes(attachment?.type)) return '';
+  if (!['voice', 'video', 'video_square'].includes(attachment?.type)) return '';
   const seconds = Math.floor((attachment.duration ?? 0) / 1000);
   return `${attachment.type === 'voice' ? '🎤' : '🎥'} ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
