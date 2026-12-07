@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Records the outcome through the same path as other chat messages. */
-@Suppress("MagicNumber") // Seconds per minute and timeout for reading the chat.
+@Suppress("MagicNumber", "LongParameterList") // Seconds per minute and timeout for reading the chat.
 suspend fun recordCallHistory(
     chats: ChatRepository,
     chatId: ChatId,

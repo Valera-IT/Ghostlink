@@ -62,6 +62,7 @@ class FirebaseAuthRepository(
             signedIn(user)
         }
 
+    @Suppress("TooGenericExceptionCaught")
     override suspend fun signInWithKey(key: AccountKey): Account =
         authTransition.withLock {
             firebaseCall {
@@ -89,6 +90,7 @@ class FirebaseAuthRepository(
             }
         }
 
+    @Suppress("ReturnCount")
     private suspend fun openDeviceSession(user: FirebaseUser): FirebaseUser {
         val exchange = exchangeDeviceToken ?: return user
         val policy = db.collection("deviceSessionPolicies").document(user.uid).get(Source.SERVER)
@@ -145,7 +147,7 @@ class FirebaseAuthRepository(
     ) {
         val cutoff = db.collection("sessionCutoffs").document(user.uid)
         // Sign in with the new password in a later auth_time second than the password change.
-        delay(1200)
+        delay(SESSION_CUTOFF_DELAY_MS)
         authTransition.withLock {
             firebaseCall {
                 val passwordUser = checkNotNull(auth.signInWithEmailAndPassword(key.email, key.password).user)
@@ -196,3 +198,5 @@ private class SessionCutoff(
     val revokedAt: BaseTimestamp,
     val minAuthTime: Long,
 )
+
+private const val SESSION_CUTOFF_DELAY_MS = 1_200L

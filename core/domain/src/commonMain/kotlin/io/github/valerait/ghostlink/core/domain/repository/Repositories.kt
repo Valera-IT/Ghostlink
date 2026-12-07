@@ -161,6 +161,7 @@ interface GroupRepository {
     )
 }
 
+@Suppress("TooManyFunctions")
 interface ChatRepository :
     ChatPrefsRepository,
     DisappearingRepository,

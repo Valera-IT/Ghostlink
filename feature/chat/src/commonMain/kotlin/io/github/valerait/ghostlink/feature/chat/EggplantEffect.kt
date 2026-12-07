@@ -140,6 +140,7 @@ private data class SpreadDrop(
     val trail: Float,
 )
 
+@Suppress("MagicNumber")
 private fun spreadDrops(wave: Int): List<SpreadDrop> {
     val random = Random(wave)
     return List(DROPS_PER_WAVE) { lane ->
@@ -172,6 +173,7 @@ private val dropShape by lazy {
     }
 }
 
+@Suppress("MagicNumber")
 private fun DrawScope.drawSpreadDrop(
     drop: SpreadDrop,
     origin: Offset,
@@ -204,6 +206,7 @@ private fun DrawScope.drawSpreadDrop(
     }
 }
 
+@Suppress("MagicNumber")
 private fun DrawScope.drawSpreadTrail(
     position: Offset,
     width: Float,

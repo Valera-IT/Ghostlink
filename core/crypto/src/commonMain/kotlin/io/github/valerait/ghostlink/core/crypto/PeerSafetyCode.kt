@@ -4,6 +4,7 @@ import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.algorithms.SHA256
 import io.github.valerait.ghostlink.core.model.UserId
 
+@Suppress("MagicNumber")
 object PeerSafetyCode {
     private val sha256 = CryptographyProvider.Default.get(SHA256)
     private val domain = "ghostlink-peer-safety-code-v1".encodeToByteArray()

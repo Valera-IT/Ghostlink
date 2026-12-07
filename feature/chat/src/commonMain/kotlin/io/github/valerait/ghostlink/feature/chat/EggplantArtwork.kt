@@ -44,6 +44,7 @@ private val leaves by lazy {
     }
 }
 
+@Suppress("MagicNumber")
 internal fun DrawScope.drawEggplantArtwork() {
     drawPath(fruit, Brush.linearGradient(listOf(Color(0xFF4C0A56), Color(0xFF9E29A1)), Offset(35f, 95f), Offset(91f, 44f)))
     drawPath(fruit, Color(0xFF350739), style = Stroke(2.5f))

@@ -239,12 +239,10 @@ actual fun rememberVideoRecorder(
                         exporter.shouldOptimizeForNetworkUse = true
                         exporter.exportAsynchronouslyWithCompletionHandler {
                             val data = NSData.dataWithContentsOfURL(output)
-                            if (preset == AVAssetExportPresetMediumQuality &&
-                                (
-                                    exporter.status != AVAssetExportSessionStatusCompleted ||
-                                        data == null || data.length.toLong() > Attachment.RECORDING_MAX_BYTES
-                                )
-                            ) {
+                            val exportFailed =
+                                exporter.status != AVAssetExportSessionStatusCompleted ||
+                                    data == null || data.length.toLong() > Attachment.RECORDING_MAX_BYTES
+                            if (preset == AVAssetExportPresetMediumQuality && exportFailed) {
                                 NSFileManager.defaultManager.removeItemAtURL(output, null)
                                 export(AVAssetExportPresetLowQuality)
                                 return@exportAsynchronouslyWithCompletionHandler

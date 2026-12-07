@@ -135,6 +135,7 @@ internal class FirebaseHistoryKeys(
             }
         }
 
+    @Suppress("ReturnCount")
     private suspend fun inspectPeer(
         owner: UserId,
         peer: UserId,

@@ -426,9 +426,7 @@ class FirebaseChatRepository internal constructor(
             val page = (cursor?.let { query.startAfter(it) } ?: query).get(Source.SERVER).documents
             for (snapshot in page) {
                 val old = snapshot.data<MessageDto>(ESTIMATE)
-                if (old.senderId != owner.value || old.ciphertext != null || old.attachment != null ||
-                    old.deletedAt != null || old.text.isEmpty()
-                ) {
+                if (!old.canProtect(owner)) {
                     continue
                 }
                 val ref = messages(chat.id).document(snapshot.id)
@@ -436,9 +434,7 @@ class FirebaseChatRepository internal constructor(
                     val current = get(ref)
                     if (current.exists) {
                         val data = current.data<MessageDto>(ESTIMATE)
-                        if (data.senderId == owner.value && data.ciphertext == null && data.attachment == null &&
-                            data.deletedAt == null && data.text.isNotEmpty()
-                        ) {
+                        if (data.canProtect(owner)) {
                             val encrypted = cipher.encrypt(MessageId(snapshot.id), ProtectedChatText.Content(data.text, data.replyTo))
                             updateFields(ref) {
                                 "text" to FieldValue.delete
@@ -502,6 +498,7 @@ class FirebaseChatRepository internal constructor(
 }
 
 /** Превью чата в списке: lastMessage пишется словарём, чтобы sentAt мог быть серверным временем. */
+@Suppress("LongParameterList")
 private fun lastMessageFields(
     text: String,
     senderId: UserId,
@@ -521,3 +518,8 @@ private fun lastMessageFields(
 private fun DocumentSnapshot.toChat(): Chat? = if (exists) data<ChatDto>(ESTIMATE).toChat(id) else null
 
 private fun DocumentSnapshot.toChatPrefs(): ChatPrefs = data<ChatPrefsDto>(ESTIMATE).toChatPrefs()
+
+private fun MessageDto.canProtect(owner: UserId): Boolean {
+    val isPlainText = ciphertext == null && attachment == null && text.isNotEmpty()
+    return senderId == owner.value && deletedAt == null && isPlainText
+}

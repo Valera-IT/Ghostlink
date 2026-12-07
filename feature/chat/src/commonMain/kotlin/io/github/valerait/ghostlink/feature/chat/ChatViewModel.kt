@@ -285,6 +285,7 @@ class ChatViewModel(
         }
     }
 
+    @Suppress("CyclomaticComplexMethod")
     fun onAction(action: ChatAction) {
         when (action) {
             is ChatAction.VisibilityChanged -> {
@@ -364,6 +365,7 @@ class ChatViewModel(
         if (editingId.value == messageId) editingId.value = null
     }
 
+    @Suppress("ReturnCount")
     private fun send(text: String) {
         val editing = state.value.editing
         if (editing != null) {

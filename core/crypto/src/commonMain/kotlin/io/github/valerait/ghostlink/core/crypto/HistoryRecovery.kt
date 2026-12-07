@@ -23,6 +23,7 @@ class HistoryRecoveryCode private constructor(
         private const val SECRET_SIZE = 32
         private val encoding = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
 
+        @Suppress("ReturnCount")
         fun parse(encoded: String): HistoryRecoveryCode? {
             val text = encoded.trim()
             if (!text.startsWith(PREFIX)) return null

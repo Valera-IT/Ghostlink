@@ -369,6 +369,7 @@ private fun DayHeader(text: String) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
+@Suppress("CyclomaticComplexMethod")
 private fun MessageBubble(
     item: MessageItem,
     chatId: ChatId,

@@ -44,6 +44,7 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.getKoin
 
+@Suppress("CyclomaticComplexMethod")
 @Composable
 internal fun PeerVerificationAction(
     owner: UserId,

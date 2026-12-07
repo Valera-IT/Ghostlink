@@ -102,6 +102,7 @@ class RepositoriesEmulatorTest {
         }
 
     @Test
+    @Suppress("LongMethod")
     fun protectsDirectMessageTextAndRepliesInFirestore() =
         emulatorTest {
             val alice = client()

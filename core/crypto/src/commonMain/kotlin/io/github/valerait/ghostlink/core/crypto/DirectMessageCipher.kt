@@ -10,6 +10,7 @@ import io.github.valerait.ghostlink.core.model.MessageId
 import io.github.valerait.ghostlink.core.model.UserId
 
 /** Direct-chat envelope. The caller supplies a peer key that has already been authenticated. */
+@Suppress("MagicNumber")
 object DirectMessageCipher {
     enum class Part(
         internal val tag: Byte,
