@@ -33,7 +33,7 @@ class MessageNotifications(
         ensureChannel()
         val sender = data["senderName"].orEmpty()
         val chatName = data["chatName"].orEmpty()
-        val text = preview(data["text"].orEmpty(), data["photo"] == "true")
+        val text = context.getString(R.string.notification_new_message)
         val notification =
             NotificationCompat
                 .Builder(context, CHANNEL_ID)
@@ -51,6 +51,7 @@ class MessageNotifications(
                 ).setCategory(if (isCall) NotificationCompat.CATEGORY_CALL else NotificationCompat.CATEGORY_MESSAGE)
                 .setTimeoutAfter(if (isCall) remaining else 0L)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setGroup(GROUP)
                 .setAutoCancel(true)
                 .setContentIntent(openChat(chatId))
@@ -61,16 +62,6 @@ class MessageNotifications(
 
     /** Чат открыт: его уведомление уже не нужно. */
     fun cancel(chatId: ChatId) = manager.cancel(chatId.value, NOTIFICATION_ID)
-
-    private fun preview(
-        text: String,
-        photo: Boolean,
-    ): String =
-        when {
-            !photo -> text
-            text.isEmpty() -> context.getString(R.string.notification_photo)
-            else -> context.getString(R.string.notification_photo_caption, text)
-        }
 
     // До Android 13 разрешения нет, но пользователь мог выключить уведомления в настройках.
     private fun canNotify() = manager.areNotificationsEnabled()

@@ -51,6 +51,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import io.github.valerait.ghostlink.core.domain.repository.MediaStore
@@ -366,12 +367,13 @@ private fun VoiceWaveform(
 @Composable
 private fun InlineVideo(
     bytes: ByteArray,
+    cornerRadius: Dp,
     onStop: () -> Unit,
 ) {
     val lifecycle = koinInject<io.github.valerait.ghostlink.core.platform.AppLifecycle>()
     val foreground by lifecycle.isForeground.collectAsState()
     LaunchedEffect(foreground) { if (!foreground) onStop() }
-    RecordingPlayer(bytes, video = true, modifier = Modifier.fillMaxSize())
+    RecordingPlayer(bytes, video = true, modifier = Modifier.fillMaxSize(), cornerRadius = cornerRadius)
 }
 
 @Suppress("MagicNumber") // Формат минут и секунд.
@@ -391,10 +393,11 @@ private fun VideoMessageBody(
     progress: Float?,
     onLoad: () -> Unit,
 ) {
-    val shape = if (attachment.type == "video_square") RoundedCornerShape(12.dp) else CircleShape
+    val cornerRadius = if (attachment.type == "video_square") 12.dp else 110.dp
+    val shape = RoundedCornerShape(cornerRadius)
     Box(Modifier.size(220.dp).clip(shape), contentAlignment = Alignment.Center) {
         if (bytes != null && activeVideo == attachment.key) {
-            InlineVideo(bytes!!, onStop = { activeVideo = null })
+            InlineVideo(bytes!!, cornerRadius, onStop = { activeVideo = null })
         } else {
             ChatPhoto(chatId, attachment.thumbKey, Modifier.fillMaxSize())
             IconButton(onClick = {

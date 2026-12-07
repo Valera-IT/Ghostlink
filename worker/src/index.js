@@ -9,7 +9,7 @@
 // chats/{chatId} через REST Firestore тем же токеном, и правила Firestore отдают документ только участнику.
 
 import { AuthError, verifyIdToken } from './auth.js';
-import { NotConfiguredError } from './google.js';
+import { accessToken, deviceCustomToken, NotConfiguredError } from './google.js';
 import { push, pushCall } from './push.js';
 import { presign } from './sigv4.js';
 
@@ -20,12 +20,7 @@ export const MAX_KEYS_PER_DOWNLOAD = 100;
 
 /** Сколько живёт ссылка: загрузка и скачивание начинаются сразу после ответа. */
 const UPLOAD_URL_TTL_SECONDS = 600;
-const DOWNLOAD_URL_TTL_SECONDS = 600;
-
-/** Участник чата редко выходит из него: проверку членства держим в памяти изолята несколько минут. */
-const MEMBERSHIP_TTL_MS = 5 * 60 * 1000;
-const MEMBERSHIP_CACHE_SIZE = 1000;
-const membership = new Map();
+const DOWNLOAD_URL_TTL_SECONDS = 60;
 
 const CHAT_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const FILE_NAME = /^[0-9a-z]+-[0-9a-f]{16}\.(jpg|m4a|mp4)$/;
@@ -46,6 +41,7 @@ export default {
 async function route(request, env) {
   const { pathname } = new URL(request.url);
   if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed');
+  if (pathname === '/sessions/exchange') return exchangeDeviceSession(request, env);
   if (pathname === '/media/upload') return upload(request, env);
   if (pathname === '/media/download') return download(request, env);
   if (pathname === '/calls/push') {
@@ -54,7 +50,8 @@ async function route(request, env) {
     return json(await pushCall({ ...args, env, HttpError }));
   }
   if (pathname === '/calls/ice') {
-    const { user } = await authorize(request, env);
+    const { user, protectedText } = await authorize(request, env);
+    if (protectedText) throw new HttpError(403, 'Calls are unavailable in protected text chats');
     await limit(env.PUSH_LIMITER, user.uid);
     if (env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN) {
       const keyId = encodeURIComponent(env.TURN_KEY_ID);
@@ -83,7 +80,8 @@ async function route(request, env) {
 }
 
 async function upload(request, env) {
-  const { user, chatId, body } = await authorize(request, env);
+  const { user, chatId, body, protectedText } = await authorize(request, env);
+  if (protectedText) throw new HttpError(403, 'Attachments are unavailable in protected text chats');
   await limit(env.UPLOAD_LIMITER, user.uid);
   const sizes = body.sizes;
   if (!Array.isArray(sizes) || sizes.length === 0 || sizes.length > MAX_FILES_PER_UPLOAD) throw new HttpError(400, 'Bad sizes');
@@ -110,15 +108,61 @@ async function upload(request, env) {
 }
 
 async function download(request, env) {
-  const { user, chatId, body } = await authorize(request, env);
+  const { user, chatId, body, token } = await authorize(request, env);
   await limit(env.DOWNLOAD_LIMITER, user.uid);
   const keys = body.keys;
   if (!Array.isArray(keys) || keys.length === 0 || keys.length > MAX_KEYS_PER_DOWNLOAD) throw new HttpError(400, 'Bad keys');
   // Скачать можно только файлы этого чата: членство проверено именно для него.
   if (!keys.every((key) => isChatFile(key, user.projectId, chatId))) throw new HttpError(403, 'Not a file of this chat');
+  const requested = [...new Set(keys)];
+  const deadlines = await attachmentDeadlines(env, user, chatId, token, requested);
   const urls = {};
-  for (const key of keys) urls[key] = await sign(env, 'GET', key, DOWNLOAD_URL_TTL_SECONDS);
+  for (const key of requested) {
+    const ttl = Math.min(DOWNLOAD_URL_TTL_SECONDS, Math.floor(((deadlines.get(key) ?? 0) - Date.now()) / 1000));
+    if (ttl < 1) throw new HttpError(403, 'Attachment is unavailable');
+    urls[key] = await sign(env, 'GET', key, ttl);
+  }
   return json({ urls });
+}
+
+// Ищем сообщения по обоим полям, включая вложения старых клиентов.
+async function attachmentDeadlines(env, user, chatId, token, keys) {
+  const base = env.FIRESTORE_URL ?? 'https://firestore.googleapis.com';
+  const url = `${base}/v1/projects/${user.projectId}/databases/(default)/documents/chats/${chatId}:runQuery`;
+  const queries = [];
+  for (let offset = 0; offset < keys.length; offset += 30) {
+    const values = keys.slice(offset, offset + 30).map((stringValue) => ({ stringValue }));
+    for (const fieldPath of ['attachment.key', 'attachment.thumbKey']) {
+      queries.push({
+        from: [{ collectionId: 'messages' }],
+        where: { fieldFilter: { field: { fieldPath }, op: 'IN', value: { arrayValue: { values } } } },
+        select: { fields: ['attachment', 'sentAt', 'ttl', 'deletedAt'].map((fieldPath) => ({ fieldPath })) },
+      });
+    }
+  }
+  const results = await Promise.all(queries.map(async (structuredQuery) => {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ structuredQuery }),
+    });
+    if (response.status === 403) throw new HttpError(403, 'Attachment is unavailable');
+    if (!response.ok) throw new Error(`Firestore attachment lookup: HTTP ${response.status}`);
+    return response.json();
+  }));
+  const deadlines = new Map();
+  for (const row of results.flat()) {
+    const fields = row.document?.fields;
+    const attachment = fields?.attachment?.mapValue?.fields;
+    if (!attachment || fields.deletedAt || attachment.expired?.booleanValue) continue;
+    const ttl = fields.ttl?.integerValue ?? fields.ttl?.doubleValue;
+    const deadline = ttl == null ? Infinity : Date.parse(fields.sentAt?.timestampValue) + Number(ttl) * 1000;
+    if (!(deadline > Date.now())) continue;
+    for (const key of [attachment.key?.stringValue, attachment.thumbKey?.stringValue]) {
+      if (key) deadlines.set(key, Math.max(deadlines.get(key) ?? 0, deadline));
+    }
+  }
+  return deadlines;
 }
 
 async function pushMessage(request, env) {
@@ -131,42 +175,73 @@ async function pushMessage(request, env) {
 /** Токен, тело запроса и членство в чате из него. */
 async function authorize(request, env) {
   const { user, chatId, body, token } = await authenticate(request, env);
-  if (!(await isMember(env, user, chatId, token))) throw new HttpError(403, 'Not a member of this chat');
-  return { user, chatId, body };
+  const { members, protectedText } = await chatAccess(env, user, chatId, token);
+  if (!members.includes(user.uid)) throw new HttpError(403, 'Not a member of this chat');
+  return { user, chatId, body, token, protectedText };
 }
 
-/** Пользователь из токена и chatId из тела запроса. */
-async function authenticate(request, env) {
+async function authenticatedUser(request, env) {
   const token = /^Bearer (.+)$/.exec(request.headers.get('authorization') ?? '')?.[1];
-  let user;
   try {
-    user = await verifyIdToken(token, env.FIREBASE_PROJECTS.split(','));
+    const user = await verifyIdToken(token, env.FIREBASE_PROJECTS.split(','));
+    return { user, token };
   } catch (e) {
     if (e instanceof AuthError) throw new HttpError(401, e.message);
     throw e;
   }
+}
+
+async function exchangeDeviceSession(request, env) {
+  const { user, token } = await authenticatedUser(request, env);
+  await limit(env.SESSION_LIMITER, user.uid);
+  const body = await request.json().catch(() => null);
+  const deviceId = body?.deviceId;
+  if (typeof deviceId !== 'string' || !CHAT_ID.test(deviceId)) throw new HttpError(400, 'Bad device ID');
+  const base = env.FIRESTORE_URL ?? 'https://firestore.googleapis.com';
+  const documents = `${base}/v1/projects/${user.projectId}/databases/(default)/documents`;
+  const uid = encodeURIComponent(user.uid);
+  const policy = await fetch(`${documents}/deviceSessionPolicies/${uid}`, { headers: { authorization: `Bearer ${token}` } });
+  if (policy.status === 404) return Response.json({ customToken: null }, { headers: { 'cache-control': 'no-store' } });
+  if (policy.status === 401 || policy.status === 403) throw new HttpError(401, 'Fresh password sign-in required');
+  if (!policy.ok) throw new Error(`Firestore device policy: HTTP ${policy.status}`);
+
+  const sessionId = randomHex(32);
+  const customToken = await deviceCustomToken(env, user.projectId, user.uid, deviceId, sessionId);
+  const admin = await accessToken(env, user.projectId);
+  const result = await fetch(`${documents}/users/${uid}/deviceSessions/${deviceId}`, {
+    method: 'PATCH',
+    headers: { authorization: `Bearer ${admin}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ fields: { sessionId: { stringValue: sessionId } } }),
+  });
+  if (!result.ok) throw new Error(`Firestore device session: HTTP ${result.status}`);
+  return Response.json({ customToken }, { headers: { 'cache-control': 'no-store' } });
+}
+
+/** Пользователь из токена и chatId из тела запроса. */
+async function authenticate(request, env) {
+  const { user, token } = await authenticatedUser(request, env);
   const body = await request.json().catch(() => null);
   const chatId = body?.chatId;
   if (typeof chatId !== 'string' || !CHAT_ID.test(chatId)) throw new HttpError(400, 'Bad chatId');
+  const base = env.FIRESTORE_URL ?? 'https://firestore.googleapis.com';
+  const url = `${base}/v1/projects/${user.projectId}/databases/(default)/documents/sessionCutoffs/${encodeURIComponent(user.uid)}`;
+  const response = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
+  if (response.status === 401 || response.status === 403) throw new HttpError(401, 'Session is no longer authorized');
+  if (!response.ok && response.status !== 404) throw new Error(`Firestore session check: HTTP ${response.status}`);
   return { user, chatId, body, token };
 }
 
-async function isMember(env, user, chatId, token) {
-  const cacheKey = `${user.projectId}/${chatId}/${user.uid}`;
-  const cached = membership.get(cacheKey);
-  if (cached && cached > Date.now()) return true;
-
+async function chatAccess(env, user, chatId, token) {
   const base = env.FIRESTORE_URL ?? 'https://firestore.googleapis.com';
-  const url = `${base}/v1/projects/${user.projectId}/databases/(default)/documents/chats/${chatId}?mask.fieldPaths=members`;
+  const url = `${base}/v1/projects/${user.projectId}/databases/(default)/documents/chats/${chatId}?mask.fieldPaths=members&mask.fieldPaths=type&mask.fieldPaths=secureTextReady`;
   const response = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
-  if (response.status === 403 || response.status === 404) return false;
+  if (response.status === 403 || response.status === 404) return { members: [], protectedText: false };
   if (!response.ok) throw new Error(`Firestore: HTTP ${response.status}`);
-  const members = (await response.json()).fields?.members?.arrayValue?.values ?? [];
-  if (!members.some((value) => value.stringValue === user.uid)) return false;
-
-  if (membership.size >= MEMBERSHIP_CACHE_SIZE) membership.delete(membership.keys().next().value);
-  membership.set(cacheKey, Date.now() + MEMBERSHIP_TTL_MS);
-  return true;
+  const fields = (await response.json()).fields ?? {};
+  const members = (fields.members?.arrayValue?.values ?? []).map(value => value.stringValue);
+  const ready = fields.secureTextReady?.mapValue?.fields ?? {};
+  const protectedText = !fields.type && members.length === 2 && members.every(uid => ready[uid]?.booleanValue === true);
+  return { members, protectedText };
 }
 
 function isChatFile(key, projectId, chatId) {

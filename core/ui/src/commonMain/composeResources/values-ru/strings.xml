@@ -47,6 +47,7 @@
     <string name="group_create">Создать</string>
     <string name="group_add">Добавить</string>
     <string name="group_add_members">Добавить участников</string>
+    <string name="group_add_members_history">Новые участники смогут прочитать историю группы.</string>
     <string name="group_name">Название группы</string>
     <string name="group_pick_friends">Выберите друзей · можно ещё %1$d</string>
     <string name="group_no_friends">Сначала добавьте друзей по QR-коду — в группу можно позвать только их.</string>
@@ -69,6 +70,7 @@
     <string name="chat_reply_cancel">Отменить ответ</string>
     <string name="chat_reply_original_unavailable">Исходное сообщение слишком старое</string>
     <string name="chat_actions">Действия с сообщением</string>
+    <string name="chat_eggplant_play">Нажмите три раза, чтобы оживить баклажан</string>
     <string name="chat_copy">Копировать</string>
     <string name="chat_edit">Изменить</string>
     <string name="chat_editing">Редактирование</string>
@@ -237,4 +239,25 @@
     <string name="chat_photo_source">Добавить фото</string>
     <string name="chat_photo_gallery">Выбрать из галереи</string>
     <string name="chat_photo_camera">Сделать фото</string>
+    <string name="chat_load_older">Загрузить предыдущие сообщения</string>
+    <string name="history_code_title">Код восстановления истории</string>
+    <string name="history_code_body">Сохраните этот отдельный код, чтобы восстановить ключ шифрования на другом устройстве.</string>
+    <string name="history_code_warning">Храните его в безопасном месте. Для восстановления ключа истории нужны доступ к аккаунту и этот код.</string>
+    <string name="history_code_enter">Введите код истории</string>
+    <string name="history_code_restore">Восстановить ключ истории</string>
+    <string name="history_code_invalid">Не удалось открыть копию этим кодом.</string>
+    <string name="history_code_restored">Ключ истории восстановлен</string>
+    <string name="peer_key_title">Код безопасности чата</string>
+    <string name="peer_key_compare">Сравните весь код с собеседником лично или по доверенному каналу.</string>
+    <string name="peer_key_confirm">Коды совпадают</string>
+    <string name="peer_key_verified">Ключ подтверждён на этом устройстве.</string>
+    <string name="peer_key_local_required">Сначала создайте или восстановите ключ истории в разделе «Устройства».</string>
+    <string name="peer_key_missing">Собеседник ещё не опубликовал ключ истории.</string>
+    <string name="peer_key_changed">Ключ отличается от показанного или подтверждённого ранее. Подтвердите личность собеседника, прежде чем использовать новый ключ.</string>
+    <string name="chats_protected_message">Зашифрованное сообщение</string>
+    <string name="chat_protected_unavailable">Сообщение зашифровано. Чтобы прочитать его, подтвердите ключ собеседника на этом устройстве.</string>
+    <string name="chat_protected_enable">Включить шифрование текста</string>
+    <string name="chat_protected_active">Шифрование текста включено.</string>
+    <string name="chat_protected_pending">Ожидаем, когда собеседник включит шифрование текста.</string>
+    <string name="chat_protected_scope">Шифрование текста должны включить оба участника. Старые сообщения сохраняют исходный формат. Новые вложения и звонки в этом режиме недоступны.</string>
 </resources>

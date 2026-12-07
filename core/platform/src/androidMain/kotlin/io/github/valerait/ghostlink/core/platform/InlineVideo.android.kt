@@ -13,6 +13,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.viewinterop.AndroidView
 import java.io.File
 
@@ -22,6 +23,7 @@ SurfaceView внутри VideoView — нет на части устройств
 internal fun InlineVideoSurface(
     file: File,
     modifier: Modifier,
+    cornerRadius: Dp,
 ) {
     val context = LocalContext.current
     val player = remember(file) { MediaPlayer() }
@@ -34,7 +36,10 @@ internal fun InlineVideoSurface(
                         override fun getOutline(
                             view: View,
                             outline: Outline,
-                        ) = outline.setOval(0, 0, view.width, view.height)
+                        ) {
+                            val radiusPx = cornerRadius.value * view.resources.displayMetrics.density
+                            outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
+                        }
                     }
                 var prepared = false
                 setOnClickListener {

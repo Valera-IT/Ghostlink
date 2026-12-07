@@ -48,7 +48,13 @@ class FirebaseDeviceRepository(
     override suspend fun removeDevice(
         userId: UserId,
         deviceId: DeviceId,
-    ) = firebaseCall { devices(userId).document(deviceId.value).delete() }
+    ) = firebaseCall {
+        val user = db.collection(Collections.USERS).document(userId.value)
+        db.batch()
+            .delete(user.collection(Collections.DEVICE_SESSIONS).document(deviceId.value))
+            .delete(devices(userId).document(deviceId.value))
+            .commit()
+    }
 }
 
 private fun DocumentSnapshot.toDevice(): Device? = if (exists) data<DeviceDto>(ESTIMATE).toDevice(id) else null

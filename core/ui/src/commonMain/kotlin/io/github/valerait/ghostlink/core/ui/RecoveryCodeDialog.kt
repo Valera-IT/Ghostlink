@@ -36,6 +36,9 @@ fun RecoveryCodeDialog(
     code: String,
     title: String,
     onDismiss: () -> Unit,
+    body: String = stringResource(Res.string.recovery_code_body),
+    warning: String = stringResource(Res.string.recovery_code_warning),
+    formattedCode: String = code.split('-').chunked(4).joinToString("\n") { it.joinToString("-") },
 ) {
     val copy = rememberCopyToClipboard(sensitive = true)
     var copied by remember { mutableStateOf(false) }
@@ -44,7 +47,7 @@ fun RecoveryCodeDialog(
         title = { Text(title) },
         text = {
             Column {
-                Text(stringResource(Res.string.recovery_code_body), style = MaterialTheme.typography.bodyMedium)
+                Text(body, style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(16.dp))
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -53,7 +56,7 @@ fun RecoveryCodeDialog(
                 ) {
                     SelectionContainer {
                         Text(
-                            text = code.split('-').chunked(4).joinToString("\n") { it.joinToString("-") },
+                            text = formattedCode,
                             fontFamily = FontFamily.Monospace,
                             style = MaterialTheme.typography.titleMedium,
                             textAlign = TextAlign.Center,
@@ -63,7 +66,7 @@ fun RecoveryCodeDialog(
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = stringResource(Res.string.recovery_code_warning),
+                    text = warning,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )

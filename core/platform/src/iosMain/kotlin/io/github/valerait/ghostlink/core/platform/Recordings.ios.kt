@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.viewinterop.UIKitViewController
 import io.github.valerait.ghostlink.core.model.Attachment
 import kotlinx.cinterop.ObjCObjectVar
@@ -300,6 +301,7 @@ actual fun RecordingPlayer(
     bytes: ByteArray,
     video: Boolean,
     modifier: Modifier,
+    cornerRadius: Dp,
 ) {
     val url =
         remember(bytes) {
@@ -315,7 +317,7 @@ actual fun RecordingPlayer(
         }
     UIKitViewController(factory = {
         AVPlayerViewController().apply {
-            view.layer.cornerRadius = 110.0
+            view.layer.cornerRadius = cornerRadius.value.toDouble()
             view.layer.masksToBounds = true
             videoGravity = AVLayerVideoGravityResizeAspectFill
             this.player = player

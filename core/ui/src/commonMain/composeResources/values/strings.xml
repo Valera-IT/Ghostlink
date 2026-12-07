@@ -48,6 +48,7 @@
     <string name="group_create">Create</string>
     <string name="group_add">Add</string>
     <string name="group_add_members">Add members</string>
+    <string name="group_add_members_history">New members can read the existing group history.</string>
     <string name="group_name">Group name</string>
     <string name="group_pick_friends">Choose friends · %1$d more allowed</string>
     <string name="group_no_friends">Add friends by QR code first — only they can be invited to a group.</string>
@@ -70,6 +71,7 @@
     <string name="chat_reply_cancel">Cancel reply</string>
     <string name="chat_reply_original_unavailable">The original message is too old</string>
     <string name="chat_actions">Message actions</string>
+    <string name="chat_eggplant_play">Tap three times to animate the eggplant</string>
     <string name="chat_copy">Copy</string>
     <string name="chat_edit">Edit</string>
     <string name="chat_editing">Editing</string>
@@ -245,4 +247,25 @@
     <string name="chat_photo_source">Add photo</string>
     <string name="chat_photo_gallery">Choose from gallery</string>
     <string name="chat_photo_camera">Take photo</string>
+    <string name="chat_load_older">Load older messages</string>
+    <string name="history_code_title">History recovery code</string>
+    <string name="history_code_body">Save this separate code to recover your encryption key on another device.</string>
+    <string name="history_code_warning">Keep it somewhere private. You need both account access and this code to recover your history key.</string>
+    <string name="history_code_enter">Enter history code</string>
+    <string name="history_code_restore">Restore history key</string>
+    <string name="history_code_invalid">The code could not unlock this backup.</string>
+    <string name="history_code_restored">History key restored</string>
+    <string name="peer_key_title">Chat safety code</string>
+    <string name="peer_key_compare">Compare the complete code with your contact in person or over a trusted channel.</string>
+    <string name="peer_key_confirm">The codes match</string>
+    <string name="peer_key_verified">Key verified on this device.</string>
+    <string name="peer_key_local_required">Create or restore your history key in Devices first.</string>
+    <string name="peer_key_missing">Your contact has not published a history key yet.</string>
+    <string name="peer_key_changed">The key differs from the one you previously saw or verified. Confirm your contact’s identity before using the new key.</string>
+    <string name="chats_protected_message">Encrypted text</string>
+    <string name="chat_protected_unavailable">Encrypted message. Verify your contact’s key on this device to read it.</string>
+    <string name="chat_protected_enable">Enable encrypted text</string>
+    <string name="chat_protected_active">Encrypted text is on.</string>
+    <string name="chat_protected_pending">Waiting for your contact to enable encrypted text.</string>
+    <string name="chat_protected_scope">Both people must enable encrypted text. Existing messages keep their original format. New attachments and calls are unavailable in this mode.</string>
 </resources>

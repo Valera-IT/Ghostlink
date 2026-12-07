@@ -5,18 +5,29 @@ import dev.gitlive.firebase.auth.FirebaseAuth
 import dev.gitlive.firebase.auth.FirebaseAuthInvalidCredentialsException
 import dev.gitlive.firebase.auth.FirebaseAuthInvalidUserException
 import dev.gitlive.firebase.auth.FirebaseUser
+import dev.gitlive.firebase.firestore.BaseTimestamp
+import dev.gitlive.firebase.firestore.FirebaseFirestore
+import dev.gitlive.firebase.firestore.Source
+import dev.gitlive.firebase.firestore.Timestamp
 import io.github.valerait.ghostlink.core.domain.repository.AuthRepository
 import io.github.valerait.ghostlink.core.model.Account
 import io.github.valerait.ghostlink.core.model.AccountKey
 import io.github.valerait.ghostlink.core.model.GhostlinkError
 import io.github.valerait.ghostlink.core.model.UserId
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import kotlin.io.encoding.Base64
 
 /**
  * Аккаунт — это Firebase Email/Password со служебной почтой и случайным паролем (см. [AccountKey]).
@@ -25,7 +36,9 @@ import kotlinx.coroutines.sync.withLock
 class FirebaseAuthRepository(
     private val auth: FirebaseAuth,
     private val keys: AccountKeyStore,
+    private val db: FirebaseFirestore,
     scope: CoroutineScope,
+    private val exchangeDeviceToken: (suspend (String) -> String?)? = null,
 ) : AuthRepository {
     private val _account = MutableStateFlow(auth.currentUser?.toAccount())
     override val account: StateFlow<Account?> = _account.asStateFlow()
@@ -35,9 +48,10 @@ class FirebaseAuthRepository(
 
     // ensureAccountKey зовут и реестр устройств, и экраны — ключ должен выдаваться один раз.
     private val keyMutex = Mutex()
+    private val authTransition = Mutex()
 
     init {
-        scope.launch { auth.authStateChanged.collect { refresh(it) } }
+        scope.launch { auth.authStateChanged.collect { authTransition.withLock { refresh(auth.currentUser) } } }
     }
 
     override suspend fun createAccount(): Account =
@@ -49,22 +63,40 @@ class FirebaseAuthRepository(
         }
 
     override suspend fun signInWithKey(key: AccountKey): Account =
-        firebaseCall {
-            // Временный анонимный аккаунт нового устройства больше не нужен.
-            auth.currentUser?.takeIf { it.isAnonymous }?.let { temp ->
-                runCatching { temp.delete() }
-            }
-            val user =
-                try {
-                    checkNotNull(auth.signInWithEmailAndPassword(key.email, key.password).user)
-                } catch (e: FirebaseAuthInvalidCredentialsException) {
-                    throw GhostlinkError.InvalidAccountKey(e)
-                } catch (e: FirebaseAuthInvalidUserException) {
-                    throw GhostlinkError.InvalidAccountKey(e)
+        authTransition.withLock {
+            firebaseCall {
+                // Временный анонимный аккаунт нового устройства больше не нужен.
+                auth.currentUser?.takeIf { it.isAnonymous }?.let { temp ->
+                    runCatching { temp.delete() }
                 }
-            keys.put(user.uid, key)
-            signedIn(user)
+                val user =
+                    try {
+                        checkNotNull(auth.signInWithEmailAndPassword(key.email, key.password).user)
+                    } catch (e: FirebaseAuthInvalidCredentialsException) {
+                        throw GhostlinkError.InvalidAccountKey(e)
+                    } catch (e: FirebaseAuthInvalidUserException) {
+                        throw GhostlinkError.InvalidAccountKey(e)
+                    }
+                val deviceUser =
+                    try {
+                        openDeviceSession(user)
+                    } catch (e: Exception) {
+                        auth.signOut()
+                        throw e
+                    }
+                keys.put(deviceUser.uid, key)
+                signedIn(deviceUser)
+            }
         }
+
+    private suspend fun openDeviceSession(user: FirebaseUser): FirebaseUser {
+        val exchange = exchangeDeviceToken ?: return user
+        val policy = db.collection("deviceSessionPolicies").document(user.uid).get(Source.SERVER)
+        if (!policy.exists) return user
+        val token = checkNotNull(user.getIdToken(false))
+        val customToken = checkNotNull(exchange(token)) { "Device session policy changed during sign-in" }
+        return checkNotNull(auth.signInWithCustomToken(customToken).user)
+    }
 
     override suspend fun signInAnonymously(): Account = firebaseCall { signedIn(checkNotNull(auth.signInAnonymously().user)) }
 
@@ -103,8 +135,26 @@ class FirebaseAuthRepository(
             }
             keys.put(user.uid, next)
             _accountKey.value = next
+            invalidatePriorSessions(user, next)
             next
         }
+
+    private suspend fun invalidatePriorSessions(user: FirebaseUser, key: AccountKey) {
+        val cutoff = db.collection("sessionCutoffs").document(user.uid)
+        // Sign in with the new password in a later auth_time second than the password change.
+        delay(1200)
+        authTransition.withLock {
+            firebaseCall {
+                val passwordUser = checkNotNull(auth.signInWithEmailAndPassword(key.email, key.password).user)
+                awaitAuthPropagation()
+                val token = checkNotNull(passwordUser.getIdToken(true))
+                val payload = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT_OPTIONAL).decode(token.split('.')[1])
+                val authTime = Json.parseToJsonElement(payload.decodeToString()).jsonObject.getValue("auth_time").jsonPrimitive.long
+                cutoff.set(SessionCutoff(Timestamp.ServerTimestamp, authTime))
+                signedIn(openDeviceSession(passwordUser))
+            }
+        }
+    }
 
     override suspend fun signOut() {
         keys.clear()
@@ -132,3 +182,6 @@ private fun FirebaseUser.toAccount() =
         id = UserId(uid),
         isAnonymous = isAnonymous,
     )
+
+@Serializable
+private class SessionCutoff(val revokedAt: BaseTimestamp, val minAuthTime: Long)

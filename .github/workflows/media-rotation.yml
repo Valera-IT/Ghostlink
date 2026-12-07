@@ -24,7 +24,9 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install boto3==1.35.99 google-cloud-firestore==2.20.0
-      - run: python worker/maintenance/rotate.py $APPLY
+      - run: |
+          python worker/maintenance/expire.py $APPLY
+          python worker/maintenance/rotate.py $APPLY
         env:
           APPLY: ${{ (github.event_name == 'schedule' || inputs.apply) && '--apply' || '' }}
           B2_KEY_ID: ${{ secrets.B2_KEY_ID }}

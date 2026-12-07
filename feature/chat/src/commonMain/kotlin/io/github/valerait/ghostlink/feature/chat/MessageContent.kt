@@ -49,6 +49,7 @@ import io.github.valerait.ghostlink.core.model.MessageStatus
 import io.github.valerait.ghostlink.core.model.ReplyTo
 import io.github.valerait.ghostlink.core.ui.resources.Res
 import io.github.valerait.ghostlink.core.ui.resources.chat_attachment_expired
+import io.github.valerait.ghostlink.core.ui.resources.chat_protected_unavailable
 import io.github.valerait.ghostlink.core.ui.resources.chat_deleted
 import io.github.valerait.ghostlink.core.ui.resources.chat_photo
 import io.github.valerait.ghostlink.core.ui.resources.chat_photo_discard
@@ -238,7 +239,9 @@ internal fun MessageBody(
             RecordingMessage(chatId, attachment, onLongPress)
         }
     }
-    if (message.text.isNotEmpty()) {
+    if (message.protectedUnavailable) {
+        Text(stringResource(Res.string.chat_protected_unavailable), color = mutedContentColor())
+    } else if (message.text.isNotEmpty()) {
         if (attachment != null) Spacer(Modifier.height(4.dp))
         Text(message.text, style = MaterialTheme.typography.bodyLarge)
     }

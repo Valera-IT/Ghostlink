@@ -55,6 +55,20 @@ class ChatViewModelTest {
     private fun ChatUiState.messages(): List<MessageItem> = rows.filterIsInstance<ChatRow.Msg>().map { it.item }.reversed()
 
     @Test
+    fun `changing and removing my reaction preserves the other reaction`() =
+        runTest {
+            val (backend, chatId, vm) = setUp()
+            backend.sendMessage(chatId, FRIEND, "Привет")
+            val id = vm.state.value.messages().single().message.id
+            backend.setReaction(chatId, id, FRIEND, "👍")
+            vm.onAction(ChatAction.React(id, "👍"))
+            vm.onAction(ChatAction.React(id, "🔥"))
+            assertEquals(mapOf(FRIEND.value to "👍", vm.me.value to "🔥"), vm.state.value.messages().single().message.reactions)
+            vm.onAction(ChatAction.React(id, null))
+            assertEquals(mapOf(FRIEND.value to "👍"), vm.state.value.messages().single().message.reactions)
+        }
+
+    @Test
     fun `own message turns read after partner reads the chat`() =
         runTest {
             val (backend, chatId, vm) = setUp()

@@ -80,6 +80,7 @@ import io.github.valerait.ghostlink.core.ui.resources.chats_empty_title
 import io.github.valerait.ghostlink.core.ui.resources.chats_mute
 import io.github.valerait.ghostlink.core.ui.resources.chats_muted
 import io.github.valerait.ghostlink.core.ui.resources.chats_no_messages
+import io.github.valerait.ghostlink.core.ui.resources.chats_protected_message
 import io.github.valerait.ghostlink.core.ui.resources.chats_photo
 import io.github.valerait.ghostlink.core.ui.resources.chats_photo_caption
 import io.github.valerait.ghostlink.core.ui.resources.chats_pin
@@ -422,6 +423,7 @@ private fun previewText(item: ChatSummary): String {
     val sender = item.lastSenderName
     val text =
         when {
+            last.protected -> stringResource(Res.string.chats_protected_message)
             !last.photo -> last.text
             last.text.isEmpty() -> stringResource(Res.string.chats_photo)
             else -> stringResource(Res.string.chats_photo_caption, last.text)

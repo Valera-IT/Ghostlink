@@ -13,7 +13,30 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     function signedIn() {
-      return request.auth != null;
+      return request.auth != null && sessionIsCurrent(request.auth.uid)
+        && deviceSessionIsCurrent(request.auth.uid);
+    }
+
+    function sessionIsCurrent(uid) {
+      let cutoff = /databases/$(database)/documents/sessionCutoffs/$(uid);
+      return !exists(cutoff) || (request.auth.token.auth_time is int
+        && request.auth.token.auth_time >= get(cutoff).data.minAuthTime);
+    }
+
+    function deviceSessionIsCurrent(uid) {
+      let policy = /databases/$(database)/documents/deviceSessionPolicies/$(uid);
+      return request.auth.token.firebase.sign_in_provider == 'custom'
+        ? hasActiveDeviceSession(uid)
+        : !exists(policy);
+    }
+
+    function hasActiveDeviceSession(uid) {
+      let deviceId = request.auth.token.get('ghostlink_device', '');
+      let sessionId = request.auth.token.get('ghostlink_session', '');
+      let device = /databases/$(database)/documents/users/$(uid)/deviceSessions/$(deviceId);
+      return deviceId is string && deviceId.matches('[A-Za-z0-9_-]{1,128}')
+        && sessionId is string && sessionId.matches('[A-Za-z0-9_-]{22,128}')
+        && get(device).data.sessionId == sessionId;
     }
 
     function validName(name) {
@@ -33,15 +56,43 @@ service cloud.firestore {
       return version is int && version > 0;
     }
 
-    // Профили видны любому вошедшему: иначе нельзя показать имя по отсканированному коду.
+    function recentlyAuthenticatedWithPassword(uid) {
+      return request.auth != null && request.auth.uid == uid
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.auth_time is int
+        && request.time.toMillis() - request.auth.token.auth_time * 1000 < 60000
+        && request.time.toMillis() >= request.auth.token.auth_time * 1000
+        && sessionIsCurrent(uid);
+    }
+
+    match /deviceSessionPolicies/{uid} {
+      // The Worker uses the original Firebase ID token for this read.
+      allow get: if recentlyAuthenticatedWithPassword(uid);
+    }
+
+    match /sessionCutoffs/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow create, update: if recentlyAuthenticatedWithPassword(uid)
+        && request.resource.data.keys().hasOnly(['revokedAt', 'minAuthTime'])
+        && request.resource.data.revokedAt == request.time
+        && request.resource.data.minAuthTime == request.auth.token.auth_time;
+    }
+
+    // Для знакомства по QR читаем профиль по известному UID.
     // Менять можно только свой.
     match /users/{uid} {
-      allow read: if signedIn();
+      allow get: if signedIn() && (request.auth.uid == uid
+        || (hasAccountKey() && (resource == null || !resource.data.keys().hasAny(['online', 'lastSeen']))));
       allow create, update: if signedIn()
         && request.auth.uid == uid
         && validName(request.resource.data.name)
-        && request.resource.data.keys().hasOnly(['name', 'online', 'lastSeen', 'avatarVersion'])
+        && request.resource.data.keys().hasOnly(['name', 'avatarVersion'])
         && (!('avatarVersion' in request.resource.data) || validAvatarVersion(request.resource.data.avatarVersion));
+
+      // Только доверенный сервер создаёт сессии. Отозванная сессия не может восстановить свою запись.
+      match /deviceSessions/{deviceId} {
+        allow delete: if signedIn() && request.auth.uid == uid;
+      }
 
       // Реестр устройств видит и меняет только сам аккаунт.
       match /devices/{deviceId} {
@@ -57,11 +108,55 @@ service cloud.firestore {
       }
     }
 
+    // Публичный ключ и зашифрованная резервная копия имеют разные права чтения.
+    match /historyIdentities/{uid} {
+      allow get: if signedIn() && hasAccountKey();
+      allow create: if signedIn() && hasAccountKey() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['publicKey', 'version'])
+        && request.resource.data.version == 1
+        && request.resource.data.publicKey is string
+        && request.resource.data.publicKey.matches('[A-Za-z0-9_-]{87}')
+        && getAfter(/databases/$(database)/documents/historyBackups/$(uid)).data.version == 1;
+    }
+
+    match /historyBackups/{uid} {
+      allow get: if signedIn() && hasAccountKey() && request.auth.uid == uid;
+      allow create, update: if signedIn() && hasAccountKey() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['envelope', 'version'])
+        && request.resource.data.version == 1
+        && request.resource.data.envelope is string
+        && request.resource.data.envelope.matches('[A-Za-z0-9_-]{127,683}')
+        && getAfter(/databases/$(database)/documents/historyIdentities/$(uid)).data.version == 1;
+    }
+
+    match /presence/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid
+        || (hasAccountKey() && exists(/databases/$(database)/documents/presence/$(uid)/viewers/$(request.auth.uid))));
+      allow create, update: if signedIn() && request.auth.uid == uid && hasAccountKey()
+        && request.resource.data.keys().hasOnly(['online', 'lastSeen'])
+        && request.resource.data.online is bool
+        && request.resource.data.lastSeen == request.time;
+
+      match /viewers/{viewer} {
+        function hasDirectChat() {
+          let id = uid < viewer ? uid + '_' + viewer : viewer + '_' + uid;
+          let chat = get(/databases/$(database)/documents/chats/$(id)).data;
+          return uid != viewer && !('type' in chat) && chat.members.size() == 2
+            && uid in chat.members && viewer in chat.members;
+        }
+
+        allow get: if signedIn() && (request.auth.uid == uid || request.auth.uid == viewer);
+        allow create, update: if signedIn() && request.auth.uid == uid && hasAccountKey()
+          && hasDirectChat() && request.resource.data.keys().hasOnly([]);
+        allow delete: if signedIn() && request.auth.uid == uid;
+      }
+    }
+
     // Фото профиля лежит отдельно от users/{uid}: тот меняется на каждый heartbeat присутствия,
     // и 64 КБ картинки скачивались бы заново с каждым «в сети». Версия в users/{uid} говорит, когда перекачать.
     // Видно любому вошедшему, как и имя; менять и удалять можно только своё.
     match /avatars/{uid} {
-      allow read: if signedIn();
+      allow get: if signedIn() && (request.auth.uid == uid || hasAccountKey());
       allow create, update: if signedIn()
         && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['data', 'version'])
@@ -136,6 +231,7 @@ service cloud.firestore {
       function personalChat(data) {
         let chat = get(/databases/$(database)/documents/chats/$(data.chat)).data;
         return !('type' in chat) && chat.members.size() == 2
+          && !chat.get('secureTextReady', {}).keys().hasAll(chat.members)
           && data.caller != data.callee && data.caller in chat.members && data.callee in chat.members;
       }
 
@@ -158,7 +254,7 @@ service cloud.firestore {
 
       // Чат пары создаёт один из её участников; id однозначно задаётся парой.
       allow create: if signedIn()
-        && !('type' in request.resource.data)
+        && !request.resource.data.keys().hasAny(['type', 'secureTextReady'])
         && request.resource.data.members.size() == 2
         && request.auth.uid in request.resource.data.members
         && request.resource.data.members[0] < request.resource.data.members[1]
@@ -210,6 +306,27 @@ service cloud.firestore {
         && request.resource.data.members.toSet() == resource.data.members.toSet().difference([request.auth.uid].toSet())
         && request.resource.data.members.size() == resource.data.members.size() - 1;
 
+      function protectedText(data) {
+        return !('type' in data) && data.members.size() == 2
+          && data.get('secureTextReady', {}).keys().hasAll(data.members);
+      }
+
+      function validSecurePreview() {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        let preview = request.resource.data.get('lastMessage', {});
+        return !protectedText(request.resource.data) || !('lastMessage' in changed)
+          || !('lastMessage' in request.resource.data)
+          || (preview is map && preview.keys().hasOnly(['senderId', 'sentAt', 'ttl', 'protected'])
+            && preview.protected == true && preview.senderId == request.auth.uid
+            && preview.sentAt == request.time && validTtl(preview));
+      }
+
+      allow update: if signedIn() && !('type' in resource.data) && resource.data.members.size() == 2
+        && request.auth.uid in resource.data.members
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['secureTextReady'])
+        && request.resource.data.secureTextReady.diff(resource.data.get('secureTextReady', {})).affectedKeys().hasOnly([request.auth.uid])
+        && request.resource.data.secureTextReady[request.auth.uid] == true;
+
       // Участники обновляют lastMessage / updatedAt / свой lastRead / свой typing / таймер ttl, но не состав чата.
       allow update: if signedIn()
         && request.auth.uid in resource.data.members
@@ -219,7 +336,8 @@ service cloud.firestore {
         && validTtl(request.resource.data)
         && request.resource.data.get('lastRead', {}).diff(resource.data.get('lastRead', {})).affectedKeys()
              .hasOnly([request.auth.uid])
-        && validTyping();
+        && validTyping()
+        && validSecurePreview();
 
       match /messages/{messageId} {
         function members() {
@@ -284,23 +402,53 @@ service cloud.firestore {
             : validText(data.get('text', null));
         }
 
+        function secureChat() {
+          return protectedText(getAfter(/databases/$(database)/documents/chats/$(chatId)).data);
+        }
+
+        function validEnvelope(value) {
+          return value is string && value.size() >= 39 && value.size() <= 40000
+            && value.matches('[A-Za-z0-9_-]+');
+        }
+
+        function validNewContent(data) {
+          return secureChat()
+            ? data.keys().hasOnly(['senderId', 'sentAt', 'ttl', 'ciphertext']) && validEnvelope(data.ciphertext)
+            : data.keys().hasOnly(['senderId', 'text', 'sentAt', 'replyTo', 'ttl', 'attachment'])
+              && validContent(data) && validReplyTo(data);
+        }
+
         allow read: if signedIn() && isMember();
 
         // Писать можно только от своего имени и только с серверным временем.
         allow create: if signedIn()
           && isMember()
-          && request.resource.data.keys().hasOnly(['senderId', 'text', 'sentAt', 'replyTo', 'ttl', 'attachment'])
           && validTtl(request.resource.data)
           && request.resource.data.senderId == request.auth.uid
-          && validContent(request.resource.data)
           && request.resource.data.sentAt == request.time
-          && validReplyTo(request.resource.data);
+          && validNewContent(request.resource.data);
 
         // Своё сообщение можно исправить: меняется только текст, editedAt — серверное время правки.
         function isEdit() {
-          return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'editedAt'])
-            && validText(request.resource.data.text)
-            && request.resource.data.editedAt == request.time;
+          let changed = request.resource.data.diff(resource.data).affectedKeys();
+          return request.resource.data.editedAt == request.time
+            && (secureChat()
+              ? 'ciphertext' in resource.data && changed.hasOnly(['ciphertext', 'editedAt'])
+                && validEnvelope(request.resource.data.ciphertext)
+              : changed.hasOnly(['text', 'editedAt']) && validText(request.resource.data.text));
+        }
+
+        // Только автор переносит своё текстовое сообщение. Прочие поля остаются без изменений.
+        function isLegacyTextMigration() {
+          let changed = request.resource.data.diff(resource.data).affectedKeys();
+          return secureChat()
+            && !('ciphertext' in resource.data)
+            && !('attachment' in resource.data)
+            && validText(resource.data.get('text', null))
+            && !('text' in request.resource.data)
+            && !('replyTo' in request.resource.data)
+            && changed.hasOnly(['text', 'replyTo', 'ciphertext'])
+            && validEnvelope(request.resource.data.get('ciphertext', null));
         }
 
         // Удаление у обоих участников: от сообщения остаются автор, время и отметка deletedAt,
@@ -313,12 +461,22 @@ service cloud.firestore {
             && request.resource.data.deletedAt == request.time;
         }
 
+        function isReaction() {
+          let after = request.resource.data.reactions;
+          let uid = request.auth.uid;
+          return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+            && after is map && after.diff(resource.data.get('reactions', {})).affectedKeys().hasOnly([uid])
+            && (!(uid in after) || after[uid] in ['👍', '❤️', '😂', '🔥', '🥰', '😢', '😮', '👏', '😁', '🙏']);
+        }
+
+        allow update: if signedIn() && isMember() && !('deletedAt' in resource.data) && isReaction();
+
         // Удалённое сообщение больше не меняется.
         allow update: if signedIn()
           && isMember()
           && resource.data.senderId == request.auth.uid
           && !('deletedAt' in resource.data)
-          && (isEdit() || isSoftDelete());
+          && (isEdit() || isSoftDelete() || isLegacyTextMigration());
 
         // Исчезающее сообщение, чей срок вышел, стирает любой участник: TTL-политик на Spark нет.
         function isExpired() {

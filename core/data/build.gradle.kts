@@ -11,6 +11,7 @@ kotlin {
         commonMain.dependencies {
             api(project(":core:domain"))
             implementation(project(":core:firebase"))
+            implementation(project(":core:crypto"))
             implementation(project(":core:platform"))
             implementation(libs.ktor.client.core)
             implementation(libs.kotlinx.serialization.json)
@@ -29,9 +30,6 @@ kotlin {
             implementation(project(":core:testing"))
             implementation(libs.kotlinx.coroutines.test)
             implementation(libs.ktor.client.mock)
-        }
-        jvmTest.dependencies {
-            implementation(project(":core:crypto"))
         }
     }
 }

@@ -82,6 +82,8 @@ sealed interface ChatRow {
 
 data class ChatUiState(
     val loading: Boolean = true,
+    val protectedText: Boolean = false,
+    val protectionRequested: Boolean = false,
     val chatId: ChatId = ChatId(""),
     /** Собеседник в личном чате; в группе null. */
     val partner: User? = null,
@@ -94,6 +96,7 @@ data class ChatUiState(
     val typingName: String? = null,
     /** Новые сообщения в начале списка — под LazyColumn(reverseLayout = true). */
     val rows: List<ChatRow> = emptyList(),
+    val canLoadOlder: Boolean = false,
     /** Сообщение, на которое пользователь сейчас отвечает (плашка над полем ввода). */
     val replyingTo: MessageItem? = null,
     /** Своё сообщение, которое пользователь сейчас исправляет; взаимоисключается с [replyingTo]. */
@@ -107,6 +110,8 @@ data class ChatUiState(
 )
 
 sealed interface ChatAction {
+    data class React(val messageId: MessageId, val emoji: String?) : ChatAction
+
     /** Чат на экране или ушёл с него: «прочитано» ставим, только пока его видно. */
     data class VisibilityChanged(
         val visible: Boolean,
@@ -174,12 +179,14 @@ class ChatViewModel(
 ) : ViewModel() {
     // Аргумент типобезопасного маршрута ChatRoute(chatId) лежит в SavedStateHandle под именем поля.
     private val chatId = ChatId(checkNotNull(savedStateHandle["chatId"]))
-    private val me = auth.requireUserId()
+    internal val me = auth.requireUserId()
     private val visible = MutableStateFlow(false)
     private val replyingToId = MutableStateFlow<MessageId?>(null)
     private val editingId = MutableStateFlow<MessageId?>(null)
     private val attachedPhoto = MutableStateFlow<PhotoDraft?>(null)
     private val typing = TypingNotifier(viewModelScope) { chats.setTyping(chatId, me, it) }
+
+    fun loadOlderMessages() = chats.loadOlderMessages(chatId)
 
     private val chat =
         chats
@@ -188,6 +195,8 @@ class ChatViewModel(
 
     private val messages =
         observeMessages(chatId, me).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+
+    private val messagesAndHistory = combine(messages, chats.observeHasOlderMessages(chatId)) { messages, hasOlder -> messages to hasOlder }
 
     // Собеседник в личном чате или все участники группы (и бывшие — их имена нужны у старых сообщений).
     private val people =
@@ -203,7 +212,8 @@ class ChatViewModel(
     private val selection = combine(replyingToId, editingId) { replyingTo, editing -> replyingTo to editing }
 
     val state: StateFlow<ChatUiState> =
-        combine(chat, messages, people, selection, drafts) { chat, messages, people, (replyingToId, editingId), (attached, outgoing) ->
+        combine(chat, messagesAndHistory, people, selection, drafts) { chat, history, people, (replyingToId, editingId), (attached, outgoing) ->
+            val (messages, hasOlder) = history
             val readUpTo = chat?.othersReadUpTo(me)
             val allReadUpTo = chat?.allReadUpTo(me)
             val isGroup = chat?.isGroup == true
@@ -223,6 +233,8 @@ class ChatViewModel(
             val typing = chat?.typingOther(me)
             ChatUiState(
                 loading = false,
+                protectedText = chat?.protectedText == true,
+                protectionRequested = chat?.secureTextReady?.contains(me) == true,
                 chatId = chatId,
                 partner = if (isGroup) null else chat?.let { people[it.partnerId(me)] },
                 group = chat?.group,
@@ -230,6 +242,7 @@ class ChatViewModel(
                 names = people.mapValues { it.value.name },
                 typingName = if (isGroup) typing?.let { people[it.first]?.name } else null,
                 rows = outgoing.asReversed().map { ChatRow.Outgoing(it) } + buildRows(items),
+                canLoadOlder = hasOlder,
                 replyingTo = replyingToId?.let { id -> items.firstOrNull { it.message.id == id && !it.message.deleted } },
                 editing = editingId?.let { id -> items.firstOrNull { it.message.id == id && it.mine && !it.message.deleted } },
                 partnerTypingUntil = typing?.second,
@@ -239,6 +252,14 @@ class ChatViewModel(
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChatUiState())
 
     init {
+        viewModelScope.launch {
+            combine(visible, chat) { visible, chat ->
+                chat?.takeIf { visible && it.group == null && me in it.members }
+                    ?.members?.singleOrNull { it != me }
+            }.filterNotNull()
+                .distinctUntilChanged()
+                .collect { users.sharePresence(me, it) }
+        }
         // Отмечаем прочитанным, только пока чат реально на экране и пришло что-то новое.
         viewModelScope.launch {
             combine(visible, chat, messages) { visible, chat, messages ->
@@ -281,6 +302,8 @@ class ChatViewModel(
             }
 
             is ChatAction.StartEdit -> {
+                val message = messages.replayCache.firstOrNull()?.firstOrNull { it.id == action.messageId }
+                if (state.value.protectedText && (message?.protected != true || message.protectedUnavailable)) return
                 replyingToId.value = null
                 attachedPhoto.value = null
                 editingId.value = action.messageId
@@ -290,11 +313,14 @@ class ChatViewModel(
                 editingId.value = null
             }
 
+            is ChatAction.React -> chats.setReaction(chatId, action.messageId, me, action.emoji)
+
             is ChatAction.Delete -> {
                 delete(action.messageId)
             }
 
             is ChatAction.AttachPhoto -> {
+                if (state.value.protectedText) return
                 editingId.value = null
                 attachedPhoto.value = action.draft
             }
@@ -337,6 +363,7 @@ class ChatViewModel(
             val replyTo = state.value.replyingTo?.message
             val photo = attachedPhoto.value
             if (photo != null) {
+                if (state.value.protectedText) return
                 photos.send(chatId, me, photo, caption = text, replyTo = replyTo, timer = timer)
                 attachedPhoto.value = null
             } else if (!sendMessage(chatId, me, text, replyTo, timer)) {

@@ -86,10 +86,11 @@ internal class WorkerMediaStore(
         key: MediaKey,
         onProgress: (Float) -> Unit,
     ): ByteArray =
-        cache.get(key) ?: mediaCall {
+        mediaCall {
             val url =
                 callWorker<DownloadRequest, DownloadResponse>("download", DownloadRequest(chatId.value, listOf(key.value))).urls[key.value]
                     ?: error("Worker returned no URL for $key")
+            cache.get(key)?.let { return@mediaCall it }
             http
                 .get(url) {
                     onDownload { received, total ->

@@ -204,6 +204,18 @@ open class FakeBackend(
         post(chatId, senderId, text, clock.now()) { it.copy(replyTo = replyTo, ttl = ttl, attachment = attachment) }
     }
 
+    override fun setReaction(chatId: ChatId, messageId: MessageId, userId: UserId, emoji: String?) {
+        messages.update { all ->
+            val list = all[chatId] ?: return@update all
+            all + (chatId to list.map { message ->
+                if (message.id != messageId || message.deleted) message else {
+                    val reactions = message.reactions - userId.value
+                    message.copy(reactions = if (emoji == null) reactions else reactions + (userId.value to emoji))
+                }
+            })
+        }
+    }
+
     override fun editMessage(
         chatId: ChatId,
         messageId: MessageId,
@@ -235,7 +247,7 @@ open class FakeBackend(
                     chatId to
                         list.map {
                             if (it.id == messageId) {
-                                it.copy(text = "", replyTo = null, editedAt = null, attachment = null, deletedAt = clock.now())
+                                it.copy(text = "", reactions = emptyMap(), replyTo = null, editedAt = null, attachment = null, deletedAt = clock.now())
                             } else {
                                 it
                             }

@@ -4,7 +4,7 @@ import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import kotlinx.serialization.Serializable
-import org.koin.core.module.dsl.viewModelOf
+import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 @Serializable data object DevicesRoute
@@ -21,5 +21,5 @@ fun NavController.navigateToDevices() = navigate(DevicesRoute)
 
 val devicesModule =
     module {
-        viewModelOf(::DevicesViewModel)
+        viewModel { DevicesViewModel(get(), get(), get(), get(), getOrNull()) }
     }

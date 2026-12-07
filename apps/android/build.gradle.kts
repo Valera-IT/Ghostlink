@@ -21,7 +21,7 @@ android {
     defaultConfig {
         applicationId = "io.github.valerait.ghostlink"
         versionCode = 1
-        versionName = "0.7.0" // x-release-please-version
+        versionName = "0.7.2" // x-release-please-version
     }
 
     flavorDimensions += "env"

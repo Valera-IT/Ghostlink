@@ -70,6 +70,8 @@ interface UserRepository {
         online: Boolean,
     )
 
+    fun sharePresence(id: UserId, viewer: UserId) {}
+
     /** JPEG фото профиля версии [version] (см. [User.avatarVersion]); null — фото нет или его уже сменили. */
     suspend fun getAvatar(
         id: UserId,
@@ -169,6 +171,11 @@ interface ChatRepository :
 
     fun observeMessages(chatId: ChatId): Flow<List<Message>>
 
+    /** Увеличивает окно загружаемой истории при запросе более старых сообщений. */
+    fun loadOlderMessages(chatId: ChatId) = Unit
+
+    fun observeHasOlderMessages(chatId: ChatId): Flow<Boolean> = kotlinx.coroutines.flow.flowOf(false)
+
     /**
      * Не ждёт сервера: сообщение сразу появляется локально со статусом SENDING.
      * [ttl] — срок жизни исчезающего сообщения (таймер чата в момент отправки).
@@ -183,6 +190,8 @@ interface ChatRepository :
         ttl: Duration? = null,
         attachment: Attachment? = null,
     )
+
+    fun setReaction(chatId: ChatId, messageId: MessageId, userId: UserId, emoji: String?)
 
     /**
      * Исправляет текст своего сообщения. [isLatest] — сообщение последнее в чате:

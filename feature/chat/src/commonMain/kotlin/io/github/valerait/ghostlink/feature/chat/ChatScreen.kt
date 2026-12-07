@@ -3,6 +3,7 @@ package io.github.valerait.ghostlink.feature.chat
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -59,6 +60,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -76,6 +79,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -113,8 +118,10 @@ import io.github.valerait.ghostlink.core.ui.resources.chat_deleted
 import io.github.valerait.ghostlink.core.ui.resources.chat_edit_cancel
 import io.github.valerait.ghostlink.core.ui.resources.chat_edited
 import io.github.valerait.ghostlink.core.ui.resources.chat_editing
+import io.github.valerait.ghostlink.core.ui.resources.chat_eggplant_play
 import io.github.valerait.ghostlink.core.ui.resources.chat_empty
 import io.github.valerait.ghostlink.core.ui.resources.chat_input_hint
+import io.github.valerait.ghostlink.core.ui.resources.chat_load_older
 import io.github.valerait.ghostlink.core.ui.resources.chat_photo
 import io.github.valerait.ghostlink.core.ui.resources.chat_photo_discard
 import io.github.valerait.ghostlink.core.ui.resources.chat_photo_failed
@@ -152,6 +159,7 @@ fun ChatScreen(
     var highlightedId by remember { mutableStateOf<MessageId?>(null) }
     var confirmDeleteId by rememberSaveable { mutableStateOf<String?>(null) }
     var viewing by remember { mutableStateOf<Attachment?>(null) }
+    val eggplantSplash = remember(state.chatId) { EggplantSplashState() }
     val recordingFailed = stringResource(io.github.valerait.ghostlink.core.ui.resources.Res.string.chat_record_failed)
     val photoFailed = stringResource(Res.string.chat_photo_failed)
     val pickPhoto =
@@ -214,6 +222,9 @@ fun ChatScreen(
         topBar = {
             TopAppBar(
                 actions = {
+                    state.partner?.let { partner ->
+                        key(partner.id) { PeerVerificationAction(viewModel.me, partner.id, state.chatId, state.protectedText, state.protectionRequested) }
+                    }
                     DisappearingMenu(state.disappearing) { viewModel.onAction(ChatAction.SetDisappearing(it)) }
                 },
                 navigationIcon = {
@@ -227,7 +238,7 @@ fun ChatScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             Column {
-                if (state.editing == null && state.attachedPhoto == null) {
+                if (!state.protectedText && state.editing == null && state.attachedPhoto == null) {
                     RecordingControls(
                         onAttach = { viewModel.onAction(ChatAction.AttachPhoto(it)) },
                         onPickPhoto = pickPhoto,
@@ -285,12 +296,18 @@ fun ChatScreen(
                         MessageBubble(
                             item = row.item,
                             chatId = state.chatId,
+                            myReaction = message.reactions[viewModel.me.value],
                             highlighted = message.id == highlightedId,
                             onOpenPhoto = { viewing = it },
                             quoteAuthor = if (row.item.replyToMine) you else nameOf(message.replyTo?.senderId),
                             onQuoteClick = showOriginal,
+                            onEggplantTap = eggplantSplash::addWave,
                             actions =
                                 MessageActions(
+                                    onReact = { emoji ->
+                                        val selection = emoji.takeUnless { it == message.reactions[viewModel.me.value] }
+                                        viewModel.onAction(ChatAction.React(message.id, selection))
+                                    },
                                     onReply = { viewModel.onAction(ChatAction.StartReply(message.id)) },
                                     onEdit = { viewModel.onAction(ChatAction.StartEdit(message.id)) },
                                     onDelete = { confirmDeleteId = message.id.value },
@@ -307,7 +324,17 @@ fun ChatScreen(
                     }
                 }
             }
+            if (state.canLoadOlder) {
+                item(key = "load_older_messages") {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        TextButton(onClick = viewModel::loadOlderMessages) {
+                            Text(stringResource(Res.string.chat_load_older))
+                        }
+                    }
+                }
+            }
         }
+        EggplantSplash(eggplantSplash, Modifier.fillMaxSize().padding(padding))
     }
 
     viewing?.let { PhotoViewer(state.chatId, it, onClose = { viewing = null }) }
@@ -343,10 +370,12 @@ private fun DayHeader(text: String) {
 private fun MessageBubble(
     item: MessageItem,
     chatId: ChatId,
+    myReaction: String?,
     highlighted: Boolean,
     onOpenPhoto: (Attachment) -> Unit,
     quoteAuthor: String,
     onQuoteClick: (MessageId) -> Unit,
+    onEggplantTap: (Offset) -> Unit,
     actions: MessageActions,
 ) {
     val mine = item.mine
@@ -354,6 +383,10 @@ private fun MessageBubble(
     val scope = rememberCoroutineScope()
     val chatStyle = LocalChatStyle.current
     val haptics = LocalHapticFeedback.current
+    val isEggplant = item.message.isStandaloneEggplant()
+    val rapidTaps = remember(isEggplant) { EggplantTapSequence() }
+    var eggplantTaps by remember(isEggplant) { mutableIntStateOf(0) }
+    var eggplantCoordinates by remember(isEggplant) { mutableStateOf<LayoutCoordinates?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
     val highlight by animateColorAsState(
         targetValue = if (highlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent,
@@ -370,22 +403,41 @@ private fun MessageBubble(
         // Долгое нажатие — меню действий, как в Telegram. Пока сообщение не дошло до сервера, его можно только скопировать.
         Box {
             Surface(
-                color = if (mine) chatStyle.outgoing else chatStyle.incoming,
-                contentColor = if (mine) chatStyle.onOutgoing else chatStyle.onIncoming,
+                color = when {
+                    isEggplant -> Color.Transparent
+                    mine -> chatStyle.outgoing
+                    else -> chatStyle.incoming
+                },
+                contentColor = when {
+                    isEggplant -> MaterialTheme.colorScheme.onSurface
+                    mine -> chatStyle.onOutgoing
+                    else -> chatStyle.onIncoming
+                },
                 shape = if (mine) chatStyle.outgoingShape else chatStyle.incomingShape,
-                border = if (mine) null else BorderStroke(1.dp, chatStyle.incomingBorder),
+                border = if (mine || isEggplant) null else BorderStroke(1.dp, chatStyle.incomingBorder),
                 modifier =
                     Modifier
                         .widthIn(max = 300.dp)
                         .clip(if (mine) chatStyle.outgoingShape else chatStyle.incomingShape)
                         .combinedClickable(
+                            interactionSource = null,
+                            indication = if (isEggplant) null else LocalIndication.current,
                             enabled = !item.message.deleted,
+                            onClickLabel = if (isEggplant) stringResource(Res.string.chat_eggplant_play) else null,
                             onLongClickLabel = stringResource(Res.string.chat_actions),
                             onLongClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 menuOpen = true
                             },
-                            onClick = {},
+                            onClick = {
+                                if (isEggplant && rapidTaps.registerTap()) {
+                                    eggplantTaps++
+                                    eggplantCoordinates?.takeIf { it.isAttached }?.let { coordinates ->
+                                        val stem = Offset(coordinates.size.width * 0.23f, coordinates.size.height * 0.20f)
+                                        onEggplantTap(coordinates.localToRoot(stem))
+                                    }
+                                }
+                            },
                         ),
             ) {
                 Column(Modifier.width(IntrinsicSize.Max).padding(start = 12.dp, end = 10.dp, top = 8.dp, bottom = 6.dp)) {
@@ -399,15 +451,44 @@ private fun MessageBubble(
                             modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp).clickable { onQuoteClick(reply.id) },
                         )
                     }
-                    MessageBody(
-                        message = item.message,
-                        chatId = chatId,
-                        onOpenPhoto = onOpenPhoto,
-                        onLongPress = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            menuOpen = true
-                        },
-                    )
+                    if (isEggplant) {
+                        EggplantEmoji(
+                            eggplantTaps,
+                            Modifier.align(Alignment.CenterHorizontally).onGloballyPositioned { eggplantCoordinates = it },
+                        )
+                    } else {
+                        MessageBody(
+                            message = item.message,
+                            chatId = chatId,
+                            onOpenPhoto = onOpenPhoto,
+                            onLongPress = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                menuOpen = true
+                            },
+                        )
+                    }
+                    if (!item.message.deleted && item.message.reactions.isNotEmpty()) {
+                        val counts = item.message.reactions.values.groupingBy { it }.eachCount()
+                        Column {
+                            reactionChoices.filter { it in counts }.chunked(4).forEach { choices ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    choices.forEach { emoji ->
+                                        counts[emoji]?.let { count ->
+                                            Surface(
+                                                onClick = { actions.onReact(emoji) },
+                                                enabled = !item.message.pending,
+                                                shape = MaterialTheme.shapes.small,
+                                                color = if (emoji == myReaction) MaterialTheme.colorScheme.primaryContainer
+                                                    else MaterialTheme.colorScheme.surfaceVariant,
+                                            ) {
+                                                Text("$emoji $count", Modifier.padding(4.dp), style = MaterialTheme.typography.labelMedium)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     Row(
                         modifier = Modifier.align(Alignment.End),
                         verticalAlignment = Alignment.CenterVertically,

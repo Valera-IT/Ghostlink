@@ -1,7 +1,9 @@
 package io.github.valerait.ghostlink.core.platform
 
+import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 
 /** Локальная запись
 не попадает в хранилище до подтверждения отправки. */
@@ -43,6 +45,7 @@ expect fun RecordingPlayer(
     bytes: ByteArray,
     video: Boolean,
     modifier: Modifier = Modifier,
+    cornerRadius: Dp = 110.dp,
 )
 
 /** Состояние встроенного аудиопроигрывателя

@@ -46,6 +46,7 @@ import io.github.valerait.ghostlink.core.ui.resources.Res
 import io.github.valerait.ghostlink.core.ui.resources.action_back
 import io.github.valerait.ghostlink.core.ui.resources.group_add
 import io.github.valerait.ghostlink.core.ui.resources.group_add_members
+import io.github.valerait.ghostlink.core.ui.resources.group_add_members_history
 import io.github.valerait.ghostlink.core.ui.resources.group_create
 import io.github.valerait.ghostlink.core.ui.resources.group_name
 import io.github.valerait.ghostlink.core.ui.resources.group_new
@@ -118,6 +119,16 @@ fun PickMembersScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
+            }
+            if (state.addingToGroup) {
+                item {
+                    Text(
+                        text = stringResource(Res.string.group_add_members_history),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
             }
             if (!state.loading && state.friends.isEmpty()) {
                 item {

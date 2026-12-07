@@ -1,7 +1,14 @@
 package io.github.valerait.ghostlink.core.data.emulator
 
+import dev.gitlive.firebase.firestore.Timestamp
+import io.github.valerait.ghostlink.core.data.FirebaseChatRepository
+import io.github.valerait.ghostlink.core.data.FirebaseHistoryKeys
+import io.github.valerait.ghostlink.core.domain.repository.PeerVerificationStatus
 import io.github.valerait.ghostlink.core.domain.usecase.LeaveGroupUseCase
 import io.github.valerait.ghostlink.core.domain.usecase.LinkState
+import io.github.valerait.ghostlink.core.firebase.ChatDto
+import io.github.valerait.ghostlink.core.firebase.MessageDto
+import io.github.valerait.ghostlink.core.firebase.MessageWrite
 import io.github.valerait.ghostlink.core.model.AccountKey
 import io.github.valerait.ghostlink.core.model.Device
 import io.github.valerait.ghostlink.core.model.DeviceId
@@ -11,6 +18,7 @@ import io.github.valerait.ghostlink.core.model.MessageStatus
 import io.github.valerait.ghostlink.core.model.Platform
 import io.github.valerait.ghostlink.core.model.ReplyTo
 import io.github.valerait.ghostlink.core.model.User
+import io.github.valerait.ghostlink.core.platform.SecureStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,7 +39,10 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -45,6 +56,178 @@ class RepositoriesEmulatorTest {
 
     @AfterTest
     fun tearDown() = scope.cancel()
+
+    @Test
+    fun historyKeyCanBeRestoredOnAnotherDevice() =
+        emulatorTest {
+            val phone = client()
+            val laptop = client()
+            val owner = phone.auth.createAccount().id
+            val original = FirebaseHistoryKeys(phone.db, MemoryHistoryStore())
+            val code = assertNotNull(original.prepare(owner))
+            assertEquals(code, original.prepare(owner))
+
+            val accountKey = assertNotNull(phone.auth.accountKey.value)
+            assertEquals(owner, laptop.auth.signInWithKey(accountKey).id)
+            val recovered = FirebaseHistoryKeys(laptop.db, MemoryHistoryStore())
+            assertNull(recovered.prepare(owner))
+            assertFalse(recovered.restore(owner, "wrong code"))
+            assertTrue(recovered.restore(owner, code))
+            assertEquals(code, recovered.prepare(owner))
+        }
+
+    @Test
+    fun peerKeyVerificationRequiresTheDisplayedCodeAndPersistsLocally() =
+        emulatorTest {
+            val alice = client()
+            val bob = client()
+            val aliceId = alice.auth.createAccount().id
+            val bobId = bob.auth.createAccount().id
+            val store = MemoryHistoryStore()
+            val aliceKeys = FirebaseHistoryKeys(alice.db, store)
+            val bobKeys = FirebaseHistoryKeys(bob.db, MemoryHistoryStore())
+            assertEquals(PeerVerificationStatus.LocalKeyRequired, aliceKeys.inspect(aliceId, bobId))
+            aliceKeys.prepare(aliceId)
+            assertEquals(PeerVerificationStatus.PeerKeyMissing, aliceKeys.inspect(aliceId, bobId))
+            bobKeys.prepare(bobId)
+            val fromAlice = assertIs<PeerVerificationStatus.Code>(aliceKeys.inspect(aliceId, bobId))
+            val fromBob = assertIs<PeerVerificationStatus.Code>(bobKeys.inspect(bobId, aliceId))
+            assertEquals(fromAlice.value, fromBob.value)
+            assertFalse(fromAlice.verified)
+            assertEquals(PeerVerificationStatus.KeyChanged, aliceKeys.confirm(aliceId, bobId, "different code"))
+            assertTrue(assertIs<PeerVerificationStatus.Code>(aliceKeys.confirm(aliceId, bobId, fromAlice.value)).verified)
+            val reopened = FirebaseHistoryKeys(alice.db, store)
+            assertTrue(assertIs<PeerVerificationStatus.Code>(reopened.inspect(aliceId, bobId)).verified)
+            assertFalse(assertIs<PeerVerificationStatus.Code>(bobKeys.inspect(bobId, aliceId)).verified)
+        }
+
+    @Test
+    fun protectsDirectMessageTextAndRepliesInFirestore() =
+        emulatorTest {
+            val alice = client()
+            val bob = client()
+            val aliceId = alice.auth.createAccount().id
+            val bobId = bob.auth.createAccount().id
+            val aliceKeys = FirebaseHistoryKeys(alice.db, MemoryHistoryStore())
+            val bobKeys = FirebaseHistoryKeys(bob.db, MemoryHistoryStore())
+            val aliceChats = FirebaseChatRepository(alice.db, scope, historyKeys = aliceKeys, currentUid = { aliceId.value })
+            val bobChats = FirebaseChatRepository(bob.db, scope, historyKeys = bobKeys, currentUid = { bobId.value })
+            val chat = aliceChats.startChat(aliceId, bobId)
+            aliceChats.sendMessage(chat, aliceId, "Legacy text", null, null, null)
+            val legacy = bobChats.observeMessages(chat).mapNotNull { list -> list.firstOrNull { it.text == "Legacy text" } }.first()
+            aliceKeys.prepare(aliceId)
+            bobKeys.prepare(bobId)
+            val code = assertIs<PeerVerificationStatus.Code>(aliceKeys.inspect(aliceId, bobId)).value
+            aliceKeys.confirm(aliceId, bobId, code)
+            bobKeys.confirm(bobId, aliceId, code)
+            aliceKeys.enableProtectedText(aliceId, bobId, chat)
+            bobKeys.enableProtectedText(bobId, aliceId, chat)
+            val listener = scope.launch { aliceChats.observeChat(chat).collect {} }
+            bobChats.observeMessages(chat).first { list -> list.any { it.id == legacy.id && it.text == "Legacy text" && it.protected } }
+            val migrated = alice.db.collection("chats").document(chat.value).collection("messages")
+                .document(legacy.id.value).get().data<MessageDto>()
+            assertEquals("", migrated.text)
+            assertNotNull(migrated.ciphertext)
+            listener.cancel()
+            val text = "Protected message"
+            aliceChats.sendMessage(chat, aliceId, text, replyTo = null, ttl = null, attachment = null)
+            val original = bobChats.observeMessages(chat).mapNotNull { list -> list.firstOrNull { it.text == text } }.first()
+            val chatRef = alice.db.collection("chats").document(chat.value)
+            val message = chatRef.collection("messages").document(original.id.value)
+            val stored = message.get().data<MessageDto>()
+            assertEquals("", stored.text)
+            assertNotNull(stored.ciphertext)
+            assertEquals("", chatRef.get().data<ChatDto>().lastMessage?.text)
+            assertTrue(original.protected)
+
+            val answer = "Protected answer"
+            bobChats.sendMessage(chat, bobId, answer, ReplyTo(original.id, aliceId, text), ttl = null, attachment = null)
+            val received = aliceChats.observeMessages(chat).mapNotNull { list -> list.firstOrNull { it.text == answer } }.first()
+            assertEquals(text, received.replyTo?.preview)
+            val rawReply = chatRef.collection("messages").document(received.id.value).get().data<MessageDto>()
+            assertNull(rawReply.replyTo)
+            assertEquals("", rawReply.text)
+
+            aliceChats.editMessage(chat, original.id, "Edited privately", isLatest = false)
+            bobChats.observeMessages(chat).first { list -> list.any { it.text == "Edited privately" } }
+            assertEquals("", message.get().data<MessageDto>().text)
+        }
+
+    @Test
+    fun newDeviceRestoresProtectedHistoryAndReceivesNewMessages() =
+        emulatorTest {
+            val phone = client()
+            val friend = client()
+            val laptop = client()
+            val owner = phone.auth.createAccount().id
+            val peer = friend.auth.createAccount().id
+            val phoneKeys = FirebaseHistoryKeys(phone.db, MemoryHistoryStore())
+            val friendKeys = FirebaseHistoryKeys(friend.db, MemoryHistoryStore())
+            val phoneChats = FirebaseChatRepository(phone.db, scope, historyKeys = phoneKeys, currentUid = { owner.value })
+            val friendChats = FirebaseChatRepository(friend.db, scope, historyKeys = friendKeys, currentUid = { peer.value })
+            val chat = phoneChats.startChat(owner, peer)
+            val recoveryCode = assertNotNull(phoneKeys.prepare(owner))
+            friendKeys.prepare(peer)
+            val safetyCode = assertIs<PeerVerificationStatus.Code>(phoneKeys.inspect(owner, peer)).value
+            phoneKeys.confirm(owner, peer, safetyCode)
+            friendKeys.confirm(peer, owner, safetyCode)
+            phoneKeys.enableProtectedText(owner, peer, chat)
+            friendKeys.enableProtectedText(peer, owner, chat)
+            friendChats.sendMessage(chat, peer, "Before linking", null, null, null)
+            phoneChats.observeMessages(chat).first { list -> list.any { it.text == "Before linking" } }
+
+            laptop.auth.signInWithKey(assertNotNull(phone.auth.accountKey.value))
+            val laptopKeys = FirebaseHistoryKeys(laptop.db, MemoryHistoryStore())
+            val laptopChats = FirebaseChatRepository(laptop.db, scope, historyKeys = laptopKeys, currentUid = { owner.value })
+            assertNull(laptopKeys.prepare(owner))
+            assertTrue(laptopKeys.restore(owner, recoveryCode))
+            assertFalse(assertIs<PeerVerificationStatus.Code>(laptopKeys.inspect(owner, peer)).verified)
+            laptopKeys.confirm(owner, peer, safetyCode)
+            laptopChats.observeMessages(chat).first { list -> list.any { it.text == "Before linking" } }
+            friendChats.sendMessage(chat, peer, "After linking", null, null, null)
+            laptopChats.observeMessages(chat).first { list -> list.any { it.text == "After linking" } }
+        }
+
+    @Test
+    fun olderHistoryCanBeLoadedBeyondTheInitialWindow() =
+        emulatorTest {
+            val phone = client()
+            val friend = client()
+            val owner = phone.auth.createAccount().id
+            val peer = friend.auth.createAccount().id
+            val chats = FirebaseChatRepository(phone.db, scope)
+            val chat = chats.startChat(owner, peer)
+            val messages = phone.db.collection("chats").document(chat.value).collection("messages")
+            val batch = phone.db.batch()
+            repeat(301) { index ->
+                batch.set(messages.document("old-$index"), MessageWrite(owner.value, "Message $index", Timestamp.ServerTimestamp)) {
+                    encodeDefaults = false
+                }
+            }
+            batch.commit()
+            val observed = MutableStateFlow(0)
+            val listener = scope.launch { chats.observeMessages(chat).collect { observed.value = it.size } }
+            observed.first { it == 300 }
+            chats.observeHasOlderMessages(chat).first { it }
+            chats.loadOlderMessages(chat)
+            observed.first { it == 301 }
+            chats.observeHasOlderMessages(chat).first { !it }
+            listener.cancel()
+        }
+
+    private class MemoryHistoryStore : SecureStore {
+        private val values = mutableMapOf<String, ByteArray>()
+
+        override fun read(key: String): ByteArray? = values[key]?.copyOf()
+
+        override fun write(key: String, value: ByteArray) {
+            values[key] = value.copyOf()
+        }
+
+        override fun delete(key: String) {
+            values.remove(key)
+        }
+    }
 
     @Test
     fun emptyHistoryRequiresServerConfirmation() =

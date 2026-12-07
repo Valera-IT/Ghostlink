@@ -1,13 +1,15 @@
 package io.github.valerait.ghostlink.core.data
 
 import dev.gitlive.firebase.firestore.DocumentSnapshot
-import dev.gitlive.firebase.firestore.FieldPath
 import dev.gitlive.firebase.firestore.FieldValue
 import dev.gitlive.firebase.firestore.FirebaseFirestore
 import dev.gitlive.firebase.firestore.Source
 import dev.gitlive.firebase.firestore.Timestamp
 import io.github.valerait.ghostlink.core.domain.repository.UserRepository
 import io.github.valerait.ghostlink.core.firebase.Collections
+import io.github.valerait.ghostlink.core.firebase.PresenceDto
+import io.github.valerait.ghostlink.core.firebase.PresenceGrant
+import io.github.valerait.ghostlink.core.firebase.PresenceWrite
 import io.github.valerait.ghostlink.core.firebase.ProfileWrite
 import io.github.valerait.ghostlink.core.firebase.UserDto
 import io.github.valerait.ghostlink.core.firebase.avatarData
@@ -17,8 +19,12 @@ import io.github.valerait.ghostlink.core.model.User
 import io.github.valerait.ghostlink.core.model.UserId
 import io.github.valerait.ghostlink.core.platform.logWarning
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlin.time.Clock
@@ -26,9 +32,11 @@ import kotlin.time.Clock
 class FirebaseUserRepository(
     db: FirebaseFirestore,
     private val scope: CoroutineScope,
+    private val currentUid: () -> String?,
     private val clock: Clock = Clock.System,
 ) : UserRepository {
     private val users = db.collection(Collections.USERS)
+    private val presence = db.collection(Collections.PRESENCE)
     private val avatars = db.collection(Collections.AVATARS)
 
     override fun observeUser(id: UserId): Flow<User?> =
@@ -40,16 +48,33 @@ class FirebaseUserRepository(
 
     override fun observeUsers(ids: List<UserId>): Flow<Map<UserId, User>> {
         if (ids.isEmpty()) return flowOf(emptyMap())
-        // whereIn принимает не больше 30 значений.
-        val parts =
-            ids.chunked(WHERE_IN_LIMIT).map { chunk ->
-                users
-                    .where { FieldPath.documentId inArray chunk.map { it.value } }
-                    .snapshots
-                    .map { qs -> qs.documents.mapNotNull { it.toUser() } }
-                    .logErrors("users in $chunk")
+        val observed =
+            ids.distinct().map { id ->
+                combine(observeUser(id), observePresence(id)) { user, status ->
+                    user?.copy(online = status?.online == true, lastSeen = status?.lastSeen?.instant)
+                }
             }
-        return combine(parts) { lists -> lists.flatMap { it }.associateBy { it.id } }
+        return combine(observed) { profiles ->
+            profiles.filterNotNull().associateBy { it.id }
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun observePresence(id: UserId): Flow<PresenceDto?> {
+        val viewer = currentUid() ?: return flowOf(null)
+        val ref = presence.document(id.value)
+        return ref.collection("viewers").document(viewer).snapshots
+            .map { it.exists }
+            .distinctUntilChanged()
+            .flatMapLatest { granted ->
+                if (granted) ref.snapshots.map { if (it.exists) it.data<PresenceDto>(ESTIMATE) else null } else flowOf(null)
+            }.catch { emit(null) }
+    }
+
+    override fun sharePresence(id: UserId, viewer: UserId) {
+        scope.launchWrite("Presence", "Share presence") {
+            presence.document(id.value).collection("viewers").document(viewer.value).set(PresenceGrant())
+        }
     }
 
     override suspend fun getUser(id: UserId): User? = firebaseCall { users.document(id.value).get().toUser() }
@@ -58,19 +83,15 @@ class FirebaseUserRepository(
         id: UserId,
         name: String,
     ) = firebaseCall {
-        users.document(id.value).set(ProfileWrite(name, online = true, lastSeen = Timestamp.ServerTimestamp), merge = true)
+        users.document(id.value).set(ProfileWrite(name), merge = true)
     }
 
     override fun setOnline(
         id: UserId,
         online: Boolean,
     ) {
-        // update, а не set: до онбординга профиля ещё нет, и создавать его без имени нельзя.
         scope.launchWrite("Presence", "Presence update") {
-            users.document(id.value).updateFields {
-                "online" to online
-                "lastSeen" to FieldValue.serverTimestamp
-            }
+            presence.document(id.value).set(PresenceWrite(online, Timestamp.ServerTimestamp))
         }
     }
 
@@ -108,10 +129,6 @@ class FirebaseUserRepository(
             users.document(id.value).updateFields { "avatarVersion" to FieldValue.delete }
             avatars.document(id.value).delete()
         }
-
-    private companion object {
-        const val WHERE_IN_LIMIT = 30
-    }
 }
 
 private fun DocumentSnapshot.version(): Long? =
