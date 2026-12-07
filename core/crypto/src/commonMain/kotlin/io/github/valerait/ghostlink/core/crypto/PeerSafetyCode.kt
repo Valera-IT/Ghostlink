@@ -8,7 +8,12 @@ object PeerSafetyCode {
     private val sha256 = CryptographyProvider.Default.get(SHA256)
     private val domain = "ghostlink-peer-safety-code-v1".encodeToByteArray()
 
-    fun compute(first: UserId, firstKey: ByteArray, second: UserId, secondKey: ByteArray): String {
+    fun compute(
+        first: UserId,
+        firstKey: ByteArray,
+        second: UserId,
+        secondKey: ByteArray,
+    ): String {
         require(first != second) { "Expected two distinct participants" }
         val left = participant(first, firstKey)
         val right = participant(second, secondKey)
@@ -16,7 +21,10 @@ object PeerSafetyCode {
         return sha256.hasher().hashBlocking(domain + ordered).toHexString()
     }
 
-    private fun participant(id: UserId, key: ByteArray): ByteArray {
+    private fun participant(
+        id: UserId,
+        key: ByteArray,
+    ): ByteArray {
         LinkCrypto.decodePublicKey(key)
         val bytes = id.value.encodeToByteArray()
         require(bytes.size in 1..65535) { "Invalid participant identifier length" }

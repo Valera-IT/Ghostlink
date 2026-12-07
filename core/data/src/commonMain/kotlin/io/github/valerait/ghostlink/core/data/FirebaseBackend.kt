@@ -61,8 +61,11 @@ class FirebaseBackend(
     // Сообщений из эмулятора Worker не видит: там push не шлём.
     val chats: ChatRepository =
         FirebaseChatRepository(
-            db, scope, WorkerPush(mediaWorkerUrl.takeIf { emulatorHost == null }, idToken, http),
-            historyKeys = historyKeys, currentUid = { firebaseAuth.currentUser?.uid },
+            db,
+            scope,
+            WorkerPush(mediaWorkerUrl.takeIf { emulatorHost == null }, idToken, http),
+            historyKeys = historyKeys,
+            currentUid = { firebaseAuth.currentUser?.uid },
         )
     val devices: DeviceRepository = FirebaseDeviceRepository(db)
     val links: LinkRepository = FirebaseLinkRepository(db, firebaseAuth)

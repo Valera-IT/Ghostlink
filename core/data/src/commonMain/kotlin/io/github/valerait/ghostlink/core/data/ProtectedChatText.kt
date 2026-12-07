@@ -19,22 +19,35 @@ internal class ProtectedChatText(
 ) {
     private val encoding = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
 
-    fun encrypt(id: MessageId, content: Content): String =
+    fun encrypt(
+        id: MessageId,
+        content: Content,
+    ): String =
         encoding.encode(
             DirectMessageCipher.encrypt(identity, publicKey, context(id, me), Json.encodeToString(content).encodeToByteArray()),
         )
 
-    fun decrypt(id: MessageId, sender: UserId, ciphertext: String): Content =
+    fun decrypt(
+        id: MessageId,
+        sender: UserId,
+        ciphertext: String,
+    ): Content =
         Json.decodeFromString(
             DirectMessageCipher.decrypt(identity, publicKey, context(id, sender), encoding.decode(ciphertext)).decodeToString(),
         )
 
-    private fun context(id: MessageId, sender: UserId): DirectMessageCipher.Context {
+    private fun context(
+        id: MessageId,
+        sender: UserId,
+    ): DirectMessageCipher.Context {
         require(sender == me || sender == peer) { "Sender is not part of the protected chat" }
         val recipient = if (sender == me) peer else me
         return DirectMessageCipher.Context(chatId, id, sender, recipient, DirectMessageCipher.Part.TEXT)
     }
 
     @Serializable
-    data class Content(val text: String, val reply: ReplyToDto? = null)
+    data class Content(
+        val text: String,
+        val reply: ReplyToDto? = null,
+    )
 }

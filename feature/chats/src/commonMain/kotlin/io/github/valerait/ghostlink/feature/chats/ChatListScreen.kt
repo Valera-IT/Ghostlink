@@ -80,11 +80,11 @@ import io.github.valerait.ghostlink.core.ui.resources.chats_empty_title
 import io.github.valerait.ghostlink.core.ui.resources.chats_mute
 import io.github.valerait.ghostlink.core.ui.resources.chats_muted
 import io.github.valerait.ghostlink.core.ui.resources.chats_no_messages
-import io.github.valerait.ghostlink.core.ui.resources.chats_protected_message
 import io.github.valerait.ghostlink.core.ui.resources.chats_photo
 import io.github.valerait.ghostlink.core.ui.resources.chats_photo_caption
 import io.github.valerait.ghostlink.core.ui.resources.chats_pin
 import io.github.valerait.ghostlink.core.ui.resources.chats_pinned
+import io.github.valerait.ghostlink.core.ui.resources.chats_protected_message
 import io.github.valerait.ghostlink.core.ui.resources.chats_remove
 import io.github.valerait.ghostlink.core.ui.resources.chats_remove_body
 import io.github.valerait.ghostlink.core.ui.resources.chats_remove_title

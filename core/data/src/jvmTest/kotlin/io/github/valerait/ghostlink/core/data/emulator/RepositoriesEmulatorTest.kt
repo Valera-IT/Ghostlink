@@ -124,8 +124,14 @@ class RepositoriesEmulatorTest {
             bobKeys.enableProtectedText(bobId, aliceId, chat)
             val listener = scope.launch { aliceChats.observeChat(chat).collect {} }
             bobChats.observeMessages(chat).first { list -> list.any { it.id == legacy.id && it.text == "Legacy text" && it.protected } }
-            val migrated = alice.db.collection("chats").document(chat.value).collection("messages")
-                .document(legacy.id.value).get().data<MessageDto>()
+            val migrated =
+                alice.db
+                    .collection("chats")
+                    .document(chat.value)
+                    .collection("messages")
+                    .document(legacy.id.value)
+                    .get()
+                    .data<MessageDto>()
             assertEquals("", migrated.text)
             assertNotNull(migrated.ciphertext)
             listener.cancel()
@@ -137,14 +143,26 @@ class RepositoriesEmulatorTest {
             val stored = message.get().data<MessageDto>()
             assertEquals("", stored.text)
             assertNotNull(stored.ciphertext)
-            assertEquals("", chatRef.get().data<ChatDto>().lastMessage?.text)
+            assertEquals(
+                "",
+                chatRef
+                    .get()
+                    .data<ChatDto>()
+                    .lastMessage
+                    ?.text,
+            )
             assertTrue(original.protected)
 
             val answer = "Protected answer"
             bobChats.sendMessage(chat, bobId, answer, ReplyTo(original.id, aliceId, text), ttl = null, attachment = null)
             val received = aliceChats.observeMessages(chat).mapNotNull { list -> list.firstOrNull { it.text == answer } }.first()
             assertEquals(text, received.replyTo?.preview)
-            val rawReply = chatRef.collection("messages").document(received.id.value).get().data<MessageDto>()
+            val rawReply =
+                chatRef
+                    .collection("messages")
+                    .document(received.id.value)
+                    .get()
+                    .data<MessageDto>()
             assertNull(rawReply.replyTo)
             assertEquals("", rawReply.text)
 
@@ -197,7 +215,11 @@ class RepositoriesEmulatorTest {
             val peer = friend.auth.createAccount().id
             val chats = FirebaseChatRepository(phone.db, scope)
             val chat = chats.startChat(owner, peer)
-            val messages = phone.db.collection("chats").document(chat.value).collection("messages")
+            val messages =
+                phone.db
+                    .collection("chats")
+                    .document(chat.value)
+                    .collection("messages")
             val batch = phone.db.batch()
             repeat(301) { index ->
                 batch.set(messages.document("old-$index"), MessageWrite(owner.value, "Message $index", Timestamp.ServerTimestamp)) {
@@ -220,7 +242,10 @@ class RepositoriesEmulatorTest {
 
         override fun read(key: String): ByteArray? = values[key]?.copyOf()
 
-        override fun write(key: String, value: ByteArray) {
+        override fun write(
+            key: String,
+            value: ByteArray,
+        ) {
             values[key] = value.copyOf()
         }
 

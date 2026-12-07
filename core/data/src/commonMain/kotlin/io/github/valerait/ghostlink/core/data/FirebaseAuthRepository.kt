@@ -139,7 +139,10 @@ class FirebaseAuthRepository(
             next
         }
 
-    private suspend fun invalidatePriorSessions(user: FirebaseUser, key: AccountKey) {
+    private suspend fun invalidatePriorSessions(
+        user: FirebaseUser,
+        key: AccountKey,
+    ) {
         val cutoff = db.collection("sessionCutoffs").document(user.uid)
         // Sign in with the new password in a later auth_time second than the password change.
         delay(1200)
@@ -149,7 +152,12 @@ class FirebaseAuthRepository(
                 awaitAuthPropagation()
                 val token = checkNotNull(passwordUser.getIdToken(true))
                 val payload = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT_OPTIONAL).decode(token.split('.')[1])
-                val authTime = Json.parseToJsonElement(payload.decodeToString()).jsonObject.getValue("auth_time").jsonPrimitive.long
+                val authTime =
+                    Json
+                        .parseToJsonElement(payload.decodeToString())
+                        .jsonObject
+                        .getValue("auth_time")
+                        .jsonPrimitive.long
                 cutoff.set(SessionCutoff(Timestamp.ServerTimestamp, authTime))
                 signedIn(openDeviceSession(passwordUser))
             }
@@ -184,4 +192,7 @@ private fun FirebaseUser.toAccount() =
     )
 
 @Serializable
-private class SessionCutoff(val revokedAt: BaseTimestamp, val minAuthTime: Long)
+private class SessionCutoff(
+    val revokedAt: BaseTimestamp,
+    val minAuthTime: Long,
+)

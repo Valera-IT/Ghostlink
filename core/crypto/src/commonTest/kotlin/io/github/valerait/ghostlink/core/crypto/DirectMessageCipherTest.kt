@@ -10,13 +10,14 @@ import kotlin.test.assertFails
 class DirectMessageCipherTest {
     private val alice = UserId("alice")
     private val bob = UserId("bob")
-    private val context = DirectMessageCipher.Context(
-        ChatId.of(alice, bob),
-        MessageId("message"),
-        alice,
-        bob,
-        DirectMessageCipher.Part.TEXT,
-    )
+    private val context =
+        DirectMessageCipher.Context(
+            ChatId.of(alice, bob),
+            MessageId("message"),
+            alice,
+            bob,
+            DirectMessageCipher.Part.TEXT,
+        )
 
     @Test
     fun recipientCanDecryptAfterRestoringIdentity() {

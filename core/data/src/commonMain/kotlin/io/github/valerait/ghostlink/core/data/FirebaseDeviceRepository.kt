@@ -50,7 +50,8 @@ class FirebaseDeviceRepository(
         deviceId: DeviceId,
     ) = firebaseCall {
         val user = db.collection(Collections.USERS).document(userId.value)
-        db.batch()
+        db
+            .batch()
             .delete(user.collection(Collections.DEVICE_SESSIONS).document(deviceId.value))
             .delete(devices(userId).document(deviceId.value))
             .commit()

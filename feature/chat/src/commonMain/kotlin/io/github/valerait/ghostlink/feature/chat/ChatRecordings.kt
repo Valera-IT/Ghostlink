@@ -77,8 +77,8 @@ import io.github.valerait.ghostlink.core.ui.resources.chat_record_unavailable
 import io.github.valerait.ghostlink.core.ui.resources.chat_video
 import io.github.valerait.ghostlink.core.ui.resources.chat_video_camera
 import io.github.valerait.ghostlink.core.ui.resources.chat_video_circle
-import io.github.valerait.ghostlink.core.ui.resources.chat_video_square
 import io.github.valerait.ghostlink.core.ui.resources.chat_video_gallery
+import io.github.valerait.ghostlink.core.ui.resources.chat_video_square
 import io.github.valerait.ghostlink.core.ui.resources.chat_voice
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay

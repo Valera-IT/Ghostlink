@@ -226,6 +226,7 @@ actual fun rememberVideoRecorder(
                     }
                     val asset = AVURLAsset.URLAssetWithURL(url, null)
                     val output = NSURL.fileURLWithPath(NSTemporaryDirectory() + NSUUID().UUIDString + ".mp4")
+
                     fun export(preset: String) {
                         val exporter = AVAssetExportSession(asset, preset)
                         if (exporter == null) {
@@ -239,8 +240,10 @@ actual fun rememberVideoRecorder(
                         exporter.exportAsynchronouslyWithCompletionHandler {
                             val data = NSData.dataWithContentsOfURL(output)
                             if (preset == AVAssetExportPresetMediumQuality &&
-                                (exporter.status != AVAssetExportSessionStatusCompleted ||
-                                    data == null || data.length.toLong() > Attachment.RECORDING_MAX_BYTES)
+                                (
+                                    exporter.status != AVAssetExportSessionStatusCompleted ||
+                                        data == null || data.length.toLong() > Attachment.RECORDING_MAX_BYTES
+                                )
                             ) {
                                 NSFileManager.defaultManager.removeItemAtURL(output, null)
                                 export(AVAssetExportPresetLowQuality)
@@ -259,7 +262,13 @@ actual fun rememberVideoRecorder(
                                         val image = UIImage.imageWithCGImage(cgImage)
                                         val size = image.size.useContents { width.toInt() to height.toInt() }
                                         val thumbnail = checkNotNull(image.render(320, true).toJpeg(75))
-                                        Recording(data.toByteArray(), duration, thumbnail = thumbnail, width = size.first, height = size.second)
+                                        Recording(
+                                            data.toByteArray(),
+                                            duration,
+                                            thumbnail = thumbnail,
+                                            width = size.first,
+                                            height = size.second,
+                                        )
                                     } finally {
                                         CGImageRelease(cgImage)
                                     }

@@ -34,8 +34,11 @@ class HistoryRecoveryCode private constructor(
 
         fun generate(): HistoryRecoveryCode =
             HistoryRecoveryCode(
-                CryptographyProvider.Default.get(AES.GCM).keyGenerator(256.bits)
-                    .generateKeyBlocking().encodeToByteArrayBlocking(AES.Key.Format.RAW),
+                CryptographyProvider.Default
+                    .get(AES.GCM)
+                    .keyGenerator(256.bits)
+                    .generateKeyBlocking()
+                    .encodeToByteArrayBlocking(AES.Key.Format.RAW),
             )
     }
 }
@@ -64,7 +67,11 @@ object HistoryRecovery {
         return Identity(pair.privateKey, pair.publicKey)
     }
 
-    fun seal(owner: UserId, identity: Identity, code: HistoryRecoveryCode): ByteArray {
+    fun seal(
+        owner: UserId,
+        identity: Identity,
+        code: HistoryRecoveryCode,
+    ): ByteArray {
         val publicKey = identity.publicKey
         val privateKey = identity.privateKey.encodeToByteArrayBlocking(EC.PrivateKey.Format.DER)
         return try {
@@ -74,7 +81,11 @@ object HistoryRecovery {
         }
     }
 
-    fun open(owner: UserId, backup: ByteArray, code: HistoryRecoveryCode): Identity {
+    fun open(
+        owner: UserId,
+        backup: ByteArray,
+        code: HistoryRecoveryCode,
+    ): Identity {
         require(backup.size in MIN_BACKUP_SIZE..MAX_BACKUP_SIZE && backup[0] == VERSION) { "Unsupported identity backup" }
         val encodedPublicKey = backup.copyOfRange(1, 1 + PUBLIC_KEY_SIZE)
         val plaintext =
@@ -98,8 +109,10 @@ object HistoryRecovery {
     }
 
     private fun key(code: HistoryRecoveryCode): AES.GCM.Key {
-        val derived = hkdf.secretDerivation(SHA256, 256.bits, salt = null, info = context)
-            .deriveSecretToByteArrayBlocking(code.secret)
+        val derived =
+            hkdf
+                .secretDerivation(SHA256, 256.bits, salt = null, info = context)
+                .deriveSecretToByteArrayBlocking(code.secret)
         return try {
             aesGcm.keyDecoder().decodeFromByteArrayBlocking(AES.Key.Format.RAW, derived)
         } finally {
@@ -107,6 +120,8 @@ object HistoryRecovery {
         }
     }
 
-    private fun aad(owner: UserId, publicKey: ByteArray): ByteArray =
-        context + byteArrayOf(VERSION) + publicKey + owner.value.encodeToByteArray()
+    private fun aad(
+        owner: UserId,
+        publicKey: ByteArray,
+    ): ByteArray = context + byteArrayOf(VERSION) + publicKey + owner.value.encodeToByteArray()
 }

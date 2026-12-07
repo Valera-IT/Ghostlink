@@ -42,8 +42,14 @@ class KoinModulesTest {
     // FirebaseFirestore создаётся внутри FirebaseBackend, загрузка фото — suspend-лямбда с двумя параметрами.
     private val extraTypes =
         listOf(
-            Context::class, SavedStateHandle::class, Boolean::class, String::class, DeviceId::class, Platform::class,
-            FirebaseFirestore::class, Function3::class,
+            Context::class,
+            SavedStateHandle::class,
+            Boolean::class,
+            String::class,
+            DeviceId::class,
+            Platform::class,
+            FirebaseFirestore::class,
+            Function3::class,
         )
 
     @After

@@ -63,7 +63,10 @@ class FirebaseUserRepository(
     private fun observePresence(id: UserId): Flow<PresenceDto?> {
         val viewer = currentUid() ?: return flowOf(null)
         val ref = presence.document(id.value)
-        return ref.collection("viewers").document(viewer).snapshots
+        return ref
+            .collection("viewers")
+            .document(viewer)
+            .snapshots
             .map { it.exists }
             .distinctUntilChanged()
             .flatMapLatest { granted ->
@@ -71,9 +74,16 @@ class FirebaseUserRepository(
             }.catch { emit(null) }
     }
 
-    override fun sharePresence(id: UserId, viewer: UserId) {
+    override fun sharePresence(
+        id: UserId,
+        viewer: UserId,
+    ) {
         scope.launchWrite("Presence", "Share presence") {
-            presence.document(id.value).collection("viewers").document(viewer.value).set(PresenceGrant())
+            presence
+                .document(id.value)
+                .collection("viewers")
+                .document(viewer.value)
+                .set(PresenceGrant())
         }
     }
 

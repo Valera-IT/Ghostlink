@@ -7,5 +7,8 @@ interface HistoryKeys {
     suspend fun prepare(owner: UserId): String?
 
     /** Returns false for an invalid code or a backup that cannot be authenticated. */
-    suspend fun restore(owner: UserId, code: String): Boolean
+    suspend fun restore(
+        owner: UserId,
+        code: String,
+    ): Boolean
 }

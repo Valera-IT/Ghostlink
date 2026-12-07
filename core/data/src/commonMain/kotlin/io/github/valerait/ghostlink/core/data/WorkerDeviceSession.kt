@@ -33,8 +33,12 @@ internal class WorkerDeviceSession(
     }
 
     @Serializable
-    private class ExchangeRequest(val deviceId: String)
+    private class ExchangeRequest(
+        val deviceId: String,
+    )
 
     @Serializable
-    private class ExchangeResponse(val customToken: String?)
+    private class ExchangeResponse(
+        val customToken: String?,
+    )
 }

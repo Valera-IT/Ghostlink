@@ -39,13 +39,21 @@ class UserDto(
 )
 
 @Serializable
-class ProfileWrite(val name: String)
+class ProfileWrite(
+    val name: String,
+)
 
 @Serializable
-class PresenceWrite(val online: Boolean, val lastSeen: BaseTimestamp)
+class PresenceWrite(
+    val online: Boolean,
+    val lastSeen: BaseTimestamp,
+)
 
 @Serializable
-class PresenceDto(val online: Boolean = false, val lastSeen: Timestamp? = null)
+class PresenceDto(
+    val online: Boolean = false,
+    val lastSeen: Timestamp? = null,
+)
 
 @Serializable
 class PresenceGrant

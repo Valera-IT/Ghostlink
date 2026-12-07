@@ -223,7 +223,9 @@ fun ChatScreen(
             TopAppBar(
                 actions = {
                     state.partner?.let { partner ->
-                        key(partner.id) { PeerVerificationAction(viewModel.me, partner.id, state.chatId, state.protectedText, state.protectionRequested) }
+                        key(
+                            partner.id,
+                        ) { PeerVerificationAction(viewModel.me, partner.id, state.chatId, state.protectedText, state.protectionRequested) }
                     }
                     DisappearingMenu(state.disappearing) { viewModel.onAction(ChatAction.SetDisappearing(it)) }
                 },
@@ -403,16 +405,18 @@ private fun MessageBubble(
         // Долгое нажатие — меню действий, как в Telegram. Пока сообщение не дошло до сервера, его можно только скопировать.
         Box {
             Surface(
-                color = when {
-                    isEggplant -> Color.Transparent
-                    mine -> chatStyle.outgoing
-                    else -> chatStyle.incoming
-                },
-                contentColor = when {
-                    isEggplant -> MaterialTheme.colorScheme.onSurface
-                    mine -> chatStyle.onOutgoing
-                    else -> chatStyle.onIncoming
-                },
+                color =
+                    when {
+                        isEggplant -> Color.Transparent
+                        mine -> chatStyle.outgoing
+                        else -> chatStyle.incoming
+                    },
+                contentColor =
+                    when {
+                        isEggplant -> MaterialTheme.colorScheme.onSurface
+                        mine -> chatStyle.onOutgoing
+                        else -> chatStyle.onIncoming
+                    },
                 shape = if (mine) chatStyle.outgoingShape else chatStyle.incomingShape,
                 border = if (mine || isEggplant) null else BorderStroke(1.dp, chatStyle.incomingBorder),
                 modifier =
@@ -468,7 +472,10 @@ private fun MessageBubble(
                         )
                     }
                     if (!item.message.deleted && item.message.reactions.isNotEmpty()) {
-                        val counts = item.message.reactions.values.groupingBy { it }.eachCount()
+                        val counts =
+                            item.message.reactions.values
+                                .groupingBy { it }
+                                .eachCount()
                         Column {
                             reactionChoices.filter { it in counts }.chunked(4).forEach { choices ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -478,8 +485,12 @@ private fun MessageBubble(
                                                 onClick = { actions.onReact(emoji) },
                                                 enabled = !item.message.pending,
                                                 shape = MaterialTheme.shapes.small,
-                                                color = if (emoji == myReaction) MaterialTheme.colorScheme.primaryContainer
-                                                    else MaterialTheme.colorScheme.surfaceVariant,
+                                                color =
+                                                    if (emoji == myReaction) {
+                                                        MaterialTheme.colorScheme.primaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.surfaceVariant
+                                                    },
                                             ) {
                                                 Text("$emoji $count", Modifier.padding(4.dp), style = MaterialTheme.typography.labelMedium)
                                             }

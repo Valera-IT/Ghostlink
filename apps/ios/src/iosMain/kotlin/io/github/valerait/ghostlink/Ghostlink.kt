@@ -51,7 +51,13 @@ fun setCallHandler(handler: ((String, String, String) -> Unit)?) {
     io.github.valerait.ghostlink.ui.navigation.startIosCall = handler
 }
 
-fun saveCallHistory(chat: String, sender: String, startedAt: String, durationSeconds: Long, status: String) {
+fun saveCallHistory(
+    chat: String,
+    sender: String,
+    startedAt: String,
+    durationSeconds: Long,
+    status: String,
+) {
     val koin = KoinPlatform.getKoin()
     val chats = koin.get<ChatRepository>()
     koin.get<CoroutineScope>().launch {

@@ -68,7 +68,12 @@ internal fun ChatDto.toChat(id: String): Chat? {
                     protected = it.protected,
                 )
             },
-        secureTextReady = secureTextReady.filterValues { it }.keys.map(::UserId).toSet(),
+        secureTextReady =
+            secureTextReady
+                .filterValues { it }
+                .keys
+                .map(::UserId)
+                .toSet(),
         updatedAt = updatedAt?.instant,
         lastRead = lastRead.toInstantMap(),
         typing = typing.toInstantMap(),

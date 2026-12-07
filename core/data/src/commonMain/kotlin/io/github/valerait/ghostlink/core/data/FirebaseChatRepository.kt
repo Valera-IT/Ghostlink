@@ -20,9 +20,9 @@ import io.github.valerait.ghostlink.core.model.Chat
 import io.github.valerait.ghostlink.core.model.ChatId
 import io.github.valerait.ghostlink.core.model.ChatPrefs
 import io.github.valerait.ghostlink.core.model.DisappearingTimer
+import io.github.valerait.ghostlink.core.model.GhostlinkError
 import io.github.valerait.ghostlink.core.model.Message
 import io.github.valerait.ghostlink.core.model.MessageId
-import io.github.valerait.ghostlink.core.model.GhostlinkError
 import io.github.valerait.ghostlink.core.model.ReplyTo
 import io.github.valerait.ghostlink.core.model.UserId
 import kotlinx.coroutines.CancellationException
@@ -87,8 +87,7 @@ class FirebaseChatRepository internal constructor(
                         scheduleMigration(chat, userId)
                     }
                 }
-            }
-            .logErrors("chats of $userId")
+            }.logErrors("chats of $userId")
 
     // Ответ сервера Firestore кладёт в кэш, и слушатель observeChats сразу видит свежие чаты.
     override suspend fun refreshChats(userId: UserId) =
@@ -108,8 +107,7 @@ class FirebaseChatRepository internal constructor(
                 if (chat?.protectedText == true && owner != null && owner in chat.members) {
                     scheduleMigration(chat, owner)
                 }
-            }
-            .retryChatListener("chats/$chatId")
+            }.retryChatListener("chats/$chatId")
 
     // Метаданные нужны для подтверждения как pending-сообщения, так и пустой истории.
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -135,8 +133,7 @@ class FirebaseChatRepository internal constructor(
         limit.value += MESSAGES_LIMIT
     }
 
-    override fun observeHasOlderMessages(chatId: ChatId): Flow<Boolean> =
-        hasOlderMessages.getOrPut(chatId) { MutableStateFlow(false) }
+    override fun observeHasOlderMessages(chatId: ChatId): Flow<Boolean> = hasOlderMessages.getOrPut(chatId) { MutableStateFlow(false) }
 
     override fun sendMessage(
         chatId: ChatId,
@@ -151,21 +148,33 @@ class FirebaseChatRepository internal constructor(
         val id = MessageId(messageRef.id)
         write("Send") {
             val chat = chatForWrite(chatId)
-            val encrypted = chat?.takeIf { it.protectedText }?.let {
-                if (attachment != null) throw GhostlinkError.PermissionDenied()
-                protectedText(it, senderId).encrypt(id, ProtectedChatText.Content(text, replyTo?.toDto()))
-            }
+            val encrypted =
+                chat?.takeIf { it.protectedText }?.let {
+                    if (attachment != null) throw GhostlinkError.PermissionDenied()
+                    protectedText(it, senderId).encrypt(id, ProtectedChatText.Content(text, replyTo?.toDto()))
+                }
             val message =
                 MessageWrite(
-                    senderId.value, if (encrypted == null) text else "", Timestamp.ServerTimestamp,
-                    if (encrypted == null) replyTo?.toDto() else null, ttl?.inWholeSeconds, attachment?.toDto(), encrypted,
+                    senderId.value,
+                    if (encrypted == null) text else "",
+                    Timestamp.ServerTimestamp,
+                    if (encrypted == null) replyTo?.toDto() else null,
+                    ttl?.inWholeSeconds,
+                    attachment?.toDto(),
+                    encrypted,
                 )
             val last =
                 lastMessageFields(
-                    text.ifEmpty { attachment?.recordingPreview().orEmpty() }, senderId, FieldValue.serverTimestamp,
-                    ttl, photo = attachment?.type == "photo", protected = encrypted != null,
+                    text.ifEmpty { attachment?.recordingPreview().orEmpty() },
+                    senderId,
+                    FieldValue.serverTimestamp,
+                    ttl,
+                    photo = attachment?.type == "photo",
+                    protected = encrypted != null,
                 )
-            db.batch().set(messageRef, message) { encodeDefaults = false }
+            db
+                .batch()
+                .set(messageRef, message) { encodeDefaults = false }
                 .updateFields(chatRef) {
                     "lastMessage" to last
                     "updatedAt" to FieldValue.serverTimestamp
@@ -175,7 +184,12 @@ class FirebaseChatRepository internal constructor(
         }
     }
 
-    override fun setReaction(chatId: ChatId, messageId: MessageId, userId: UserId, emoji: String?) = write("React") {
+    override fun setReaction(
+        chatId: ChatId,
+        messageId: MessageId,
+        userId: UserId,
+        emoji: String?,
+    ) = write("React") {
         messages(chatId).document(messageId.value).updateFields {
             FieldPath("reactions", userId.value) to (emoji ?: FieldValue.delete)
         }
@@ -209,7 +223,6 @@ class FirebaseChatRepository internal constructor(
         }
         batch.commit()
     }
-
 
     override fun deleteMessage(
         chatId: ChatId,
@@ -361,16 +374,26 @@ class FirebaseChatRepository internal constructor(
     }
 
     private suspend fun chatForWrite(chatId: ChatId): Chat? =
-        if (historyKeys == null) null else checkNotNull(chats.document(chatId.value).get(Source.SERVER).toChat()) {
-            "Chat is unavailable"
+        if (historyKeys == null) {
+            null
+        } else {
+            checkNotNull(chats.document(chatId.value).get(Source.SERVER).toChat()) {
+                "Chat is unavailable"
+            }
         }
 
-    private suspend fun protectedText(chat: Chat, owner: UserId): ProtectedChatText {
+    private suspend fun protectedText(
+        chat: Chat,
+        owner: UserId,
+    ): ProtectedChatText {
         if (currentUid() != owner.value) throw GhostlinkError.PermissionDenied()
         return historyKeys?.protectedText(owner, chat.partnerId(owner), chat.id) ?: throw GhostlinkError.PermissionDenied()
     }
 
-    private suspend fun scheduleMigration(chat: Chat, owner: UserId) {
+    private suspend fun scheduleMigration(
+        chat: Chat,
+        owner: UserId,
+    ) {
         val id = "${owner.value}:${chat.id.value}"
         if (!schedulingLock.withLock { scheduledChats.add(id) }) return
         write("Protect legacy messages") {
@@ -383,7 +406,10 @@ class FirebaseChatRepository internal constructor(
     }
 
     // Each participant migrates only their own text, after verifying the peer's key on this device.
-    private suspend fun migrateLegacyText(chat: Chat, owner: UserId) = migrationLock.withLock {
+    private suspend fun migrateLegacyText(
+        chat: Chat,
+        owner: UserId,
+    ) = migrationLock.withLock {
         val migrationId = "${owner.value}:${chat.id.value}"
         if (migrationId in migratedChats) return@withLock
         val cipher = historyKeys?.protectedText(owner, chat.partnerId(owner), chat.id) ?: return@withLock
@@ -402,7 +428,9 @@ class FirebaseChatRepository internal constructor(
                 val old = snapshot.data<MessageDto>(ESTIMATE)
                 if (old.senderId != owner.value || old.ciphertext != null || old.attachment != null ||
                     old.deletedAt != null || old.text.isEmpty()
-                ) continue
+                ) {
+                    continue
+                }
                 val ref = messages(chat.id).document(snapshot.id)
                 db.runTransaction {
                     val current = get(ref)
@@ -426,7 +454,10 @@ class FirebaseChatRepository internal constructor(
         migratedChats.add(migrationId)
     }
 
-    private suspend fun decodeMessages(chatId: ChatId, snapshots: List<DocumentSnapshot>): List<Message> {
+    private suspend fun decodeMessages(
+        chatId: ChatId,
+        snapshots: List<DocumentSnapshot>,
+    ): List<Message> {
         val documents = snapshots.map { it to it.data<MessageDto>(ESTIMATE) }
         if (documents.none { it.second.ciphertext != null }) {
             return documents.map { (snapshot, dto) -> dto.toMessage(snapshot.id, pending = snapshot.metadata.hasPendingWrites) }
@@ -444,14 +475,21 @@ class FirebaseChatRepository internal constructor(
         return documents.map { (snapshot, dto) ->
             val message = dto.toMessage(snapshot.id, pending = snapshot.metadata.hasPendingWrites)
             val ciphertext = dto.ciphertext
-            val content = if (cipher == null || ciphertext == null) null else {
-                runCatching { cipher.decrypt(message.id, message.senderId, ciphertext) }.getOrNull()
+            val content =
+                if (cipher == null || ciphertext == null) {
+                    null
+                } else {
+                    runCatching { cipher.decrypt(message.id, message.senderId, ciphertext) }.getOrNull()
+                }
+            if (content == null) {
+                message
+            } else {
+                message.copy(
+                    text = content.text,
+                    replyTo = content.reply?.let { ReplyTo(MessageId(it.id), UserId(it.senderId), it.preview, it.photo) },
+                    protectedUnavailable = false,
+                )
             }
-            if (content == null) message else message.copy(
-                text = content.text,
-                replyTo = content.reply?.let { ReplyTo(MessageId(it.id), UserId(it.senderId), it.preview, it.photo) },
-                protectedUnavailable = false,
-            )
         }
     }
 

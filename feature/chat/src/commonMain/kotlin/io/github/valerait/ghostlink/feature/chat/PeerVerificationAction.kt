@@ -27,6 +27,10 @@ import io.github.valerait.ghostlink.core.model.UserId
 import io.github.valerait.ghostlink.core.ui.resources.Res
 import io.github.valerait.ghostlink.core.ui.resources.action_cancel
 import io.github.valerait.ghostlink.core.ui.resources.action_done
+import io.github.valerait.ghostlink.core.ui.resources.chat_protected_active
+import io.github.valerait.ghostlink.core.ui.resources.chat_protected_enable
+import io.github.valerait.ghostlink.core.ui.resources.chat_protected_pending
+import io.github.valerait.ghostlink.core.ui.resources.chat_protected_scope
 import io.github.valerait.ghostlink.core.ui.resources.error_generic
 import io.github.valerait.ghostlink.core.ui.resources.peer_key_changed
 import io.github.valerait.ghostlink.core.ui.resources.peer_key_compare
@@ -35,10 +39,6 @@ import io.github.valerait.ghostlink.core.ui.resources.peer_key_local_required
 import io.github.valerait.ghostlink.core.ui.resources.peer_key_missing
 import io.github.valerait.ghostlink.core.ui.resources.peer_key_title
 import io.github.valerait.ghostlink.core.ui.resources.peer_key_verified
-import io.github.valerait.ghostlink.core.ui.resources.chat_protected_active
-import io.github.valerait.ghostlink.core.ui.resources.chat_protected_enable
-import io.github.valerait.ghostlink.core.ui.resources.chat_protected_pending
-import io.github.valerait.ghostlink.core.ui.resources.chat_protected_scope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -107,16 +107,23 @@ internal fun PeerVerificationAction(
                 if (current is PeerVerificationStatus.Code) {
                     Spacer(Modifier.height(12.dp))
                     if (current.verified) {
-                        Text(stringResource(when {
-                            protectedText -> Res.string.chat_protected_active
-                            requested -> Res.string.chat_protected_pending
-                            else -> Res.string.chat_protected_scope
-                        }))
+                        Text(
+                            stringResource(
+                                when {
+                                    protectedText -> Res.string.chat_protected_active
+                                    requested -> Res.string.chat_protected_pending
+                                    else -> Res.string.chat_protected_scope
+                                },
+                            ),
+                        )
                         Spacer(Modifier.height(12.dp))
                     }
                     SelectionContainer {
                         Text(
-                            current.value.chunked(4).chunked(4).joinToString("\n") { it.joinToString(" ") },
+                            current.value
+                                .chunked(4)
+                                .chunked(4)
+                                .joinToString("\n") { it.joinToString(" ") },
                             fontFamily = FontFamily.Monospace,
                         )
                     }

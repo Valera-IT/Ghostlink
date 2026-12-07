@@ -23,54 +23,68 @@ import kotlin.io.encoding.Base64
 internal class FirebaseHistoryKeys(
     private val db: FirebaseFirestore,
     private val secureStore: SecureStore,
-) : HistoryKeys, PeerVerification {
+) : HistoryKeys,
+    PeerVerification {
     private val writes = Mutex()
     private val base64 = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
 
-    private val _changes = MutableStateFlow(0L)
-    internal val changes = _changes.asStateFlow()
+    private val changeEvents = MutableStateFlow(0L)
+    internal val changes = changeEvents.asStateFlow()
 
-    override suspend fun prepare(owner: UserId): String? = writes.withLock {
-        firebaseCall {
-            val remoteKey = identity(owner).get(Source.SERVER)
-            val local = readLocal(owner)
-            if (remoteKey.exists) {
-                val published = remoteKey.data<PublicIdentity>()
-                val backup = backup(owner).get(Source.SERVER).data<Backup>()
-                return@firebaseCall local?.takeIf { it.publicKey == published.publicKey && it.envelope == backup.envelope }?.code
+    override suspend fun prepare(owner: UserId): String? =
+        writes.withLock {
+            firebaseCall {
+                val remoteKey = identity(owner).get(Source.SERVER)
+                val local = readLocal(owner)
+                if (remoteKey.exists) {
+                    val published = remoteKey.data<PublicIdentity>()
+                    val backup = backup(owner).get(Source.SERVER).data<Backup>()
+                    return@firebaseCall local?.takeIf { it.publicKey == published.publicKey && it.envelope == backup.envelope }?.code
+                }
+
+                val pending = local ?: newBackup(owner).also { storeLocal(owner, it) }
+                db
+                    .batch()
+                    .set(identity(owner), PublicIdentity(pending.publicKey, 1))
+                    .set(backup(owner), Backup(pending.envelope, 1))
+                    .commit()
+                pending.code
             }
-
-            val pending = local ?: newBackup(owner).also { storeLocal(owner, it) }
-            db.batch()
-                .set(identity(owner), PublicIdentity(pending.publicKey, 1))
-                .set(backup(owner), Backup(pending.envelope, 1))
-                .commit()
-            pending.code
         }
-    }
 
-    override suspend fun restore(owner: UserId, code: String): Boolean = writes.withLock {
-        val parsed = HistoryRecoveryCode.parse(code) ?: return@withLock false
-        firebaseCall {
-            val backup = backup(owner).get(Source.SERVER)
-            val public = identity(owner).get(Source.SERVER)
-            if (!backup.exists || !public.exists) return@firebaseCall false
-            val envelope = backup.data<Backup>()
-            val published = public.data<PublicIdentity>()
-            if (envelope.version != 1 || published.version != 1) return@firebaseCall false
-            val restored = runCatching { HistoryRecovery.open(owner, base64.decode(envelope.envelope), parsed) }.getOrNull()
-                ?: return@firebaseCall false
-            if (base64.encode(restored.publicKey) != published.publicKey) return@firebaseCall false
-            storeLocal(owner, LocalBackup(published.publicKey, envelope.envelope, parsed.encode()))
-            _changes.update { it + 1 }
-            true
+    override suspend fun restore(
+        owner: UserId,
+        code: String,
+    ): Boolean =
+        writes.withLock {
+            val parsed = HistoryRecoveryCode.parse(code) ?: return@withLock false
+            firebaseCall {
+                val backup = backup(owner).get(Source.SERVER)
+                val public = identity(owner).get(Source.SERVER)
+                if (!backup.exists || !public.exists) return@firebaseCall false
+                val envelope = backup.data<Backup>()
+                val published = public.data<PublicIdentity>()
+                if (envelope.version != 1 || published.version != 1) return@firebaseCall false
+                val restored =
+                    runCatching { HistoryRecovery.open(owner, base64.decode(envelope.envelope), parsed) }.getOrNull()
+                        ?: return@firebaseCall false
+                if (base64.encode(restored.publicKey) != published.publicKey) return@firebaseCall false
+                storeLocal(owner, LocalBackup(published.publicKey, envelope.envelope, parsed.encode()))
+                changeEvents.update { it + 1 }
+                true
+            }
         }
-    }
 
-    override suspend fun inspect(owner: UserId, peer: UserId): PeerVerificationStatus =
-        writes.withLock { firebaseCall { inspectPeer(owner, peer) } }
+    override suspend fun inspect(
+        owner: UserId,
+        peer: UserId,
+    ): PeerVerificationStatus = writes.withLock { firebaseCall { inspectPeer(owner, peer) } }
 
-    override suspend fun confirm(owner: UserId, peer: UserId, displayedCode: String): PeerVerificationStatus =
+    override suspend fun confirm(
+        owner: UserId,
+        peer: UserId,
+        displayedCode: String,
+    ): PeerVerificationStatus =
         writes.withLock {
             firebaseCall {
                 val current = inspectPeer(owner, peer)
@@ -79,22 +93,31 @@ internal class FirebaseHistoryKeys(
                 val storageKey = pinKey(owner, peer)
                 secureStore.write(storageKey, current.value.encodeToByteArray())
                 check(secureStore.read(storageKey)?.decodeToString() == current.value) { "Peer verification was not saved" }
-                _changes.update { it + 1 }
+                changeEvents.update { it + 1 }
                 current.copy(verified = true)
             }
         }
 
-    override suspend fun enableProtectedText(owner: UserId, peer: UserId, chatId: ChatId) {
+    override suspend fun enableProtectedText(
+        owner: UserId,
+        peer: UserId,
+        chatId: ChatId,
+    ) {
         check(chatId == ChatId.of(owner, peer)) { "Encrypted text requires a personal chat" }
         check(protectedText(owner, peer, chatId) != null) { "Peer key verification is required" }
         firebaseCall {
             db.collection("chats").document(chatId.value).updateFields {
-                dev.gitlive.firebase.firestore.FieldPath("secureTextReady", owner.value) to true
+                dev.gitlive.firebase.firestore
+                    .FieldPath("secureTextReady", owner.value) to true
             }
         }
     }
 
-    internal suspend fun protectedText(owner: UserId, peer: UserId, chatId: ChatId): ProtectedChatText? =
+    internal suspend fun protectedText(
+        owner: UserId,
+        peer: UserId,
+        chatId: ChatId,
+    ): ProtectedChatText? =
         writes.withLock {
             firebaseCall {
                 val local = readLocal(owner) ?: return@firebaseCall null
@@ -112,7 +135,10 @@ internal class FirebaseHistoryKeys(
             }
         }
 
-    private suspend fun inspectPeer(owner: UserId, peer: UserId): PeerVerificationStatus {
+    private suspend fun inspectPeer(
+        owner: UserId,
+        peer: UserId,
+    ): PeerVerificationStatus {
         val local = readLocal(owner) ?: return PeerVerificationStatus.LocalKeyRequired
         val pin = secureStore.read(pinKey(owner, peer))?.decodeToString()
         val own = identity(owner).get(Source.SERVER)
@@ -126,11 +152,19 @@ internal class FirebaseHistoryKeys(
         val peerKey = published.data<PublicIdentity>()
         if (peerKey.version != 1) return PeerVerificationStatus.KeyChanged
         val code = PeerSafetyCode.compute(owner, base64.decode(local.publicKey), peer, base64.decode(peerKey.publicKey))
-        return if (pin == null || pin == code) PeerVerificationStatus.Code(code, verified = pin != null) else PeerVerificationStatus.KeyChanged
+        return if (pin == null ||
+            pin == code
+        ) {
+            PeerVerificationStatus.Code(code, verified = pin != null)
+        } else {
+            PeerVerificationStatus.KeyChanged
+        }
     }
 
-    private fun pinKey(owner: UserId, peer: UserId) =
-        "history_pin.${base64.encode(owner.value.encodeToByteArray())}.${base64.encode(peer.value.encodeToByteArray())}"
+    private fun pinKey(
+        owner: UserId,
+        peer: UserId,
+    ) = "history_pin.${base64.encode(owner.value.encodeToByteArray())}.${base64.encode(peer.value.encodeToByteArray())}"
 
     private fun newBackup(owner: UserId): LocalBackup {
         val identity = HistoryRecovery.createIdentity()
@@ -152,7 +186,10 @@ internal class FirebaseHistoryKeys(
             }
         }
 
-    private fun storeLocal(owner: UserId, local: LocalBackup) {
+    private fun storeLocal(
+        owner: UserId,
+        local: LocalBackup,
+    ) {
         val encoded = Json.encodeToString(local).encodeToByteArray()
         try {
             secureStore.write(historyStorageKey(owner.value), encoded)
@@ -163,15 +200,25 @@ internal class FirebaseHistoryKeys(
     }
 
     @Serializable
-    private data class LocalBackup(val publicKey: String, val envelope: String, val code: String) {
+    private data class LocalBackup(
+        val publicKey: String,
+        val envelope: String,
+        val code: String,
+    ) {
         override fun toString(): String = "LocalBackup(redacted)"
     }
 
     @Serializable
-    private class PublicIdentity(val publicKey: String, val version: Int)
+    private class PublicIdentity(
+        val publicKey: String,
+        val version: Int,
+    )
 
     @Serializable
-    private class Backup(val envelope: String, val version: Int)
+    private class Backup(
+        val envelope: String,
+        val version: Int,
+    )
 }
 
 internal fun historyStorageKey(uid: String) = "history_key.$uid"

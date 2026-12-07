@@ -72,9 +72,9 @@ import io.github.valerait.ghostlink.core.ui.Avatar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.koin.compose.koinInject
 import org.json.JSONArray
 import org.json.JSONObject
+import org.koin.compose.koinInject
 import java.text.DateFormat
 import java.util.Date
 import java.util.UUID
@@ -145,12 +145,13 @@ internal fun rememberAudioCalls(): ((String, String, String) -> Unit)? {
         if (call.offer == null) {
             val connectedAt = call.connectedAt
             val duration = connectedAt?.let { (SystemClock.elapsedRealtime() - it) / 1000 } ?: 0
-            val status = when {
-                connectedAt != null -> "Завершён"
-                reason != null -> reason
-                signal -> "Отменён"
-                else -> "Завершён до соединения"
-            }
+            val status =
+                when {
+                    connectedAt != null -> "Завершён"
+                    reason != null -> reason
+                    signal -> "Отменён"
+                    else -> "Завершён до соединения"
+                }
             val startedAt = DateFormat.getTimeInstance(DateFormat.SHORT).format(call.startedAt)
             appScope.launch { recordCallHistory(chats, ChatId(call.chat), UserId(uid), startedAt, duration, status) }
         }
@@ -265,7 +266,10 @@ internal fun rememberAudioCalls(): ((String, String, String) -> Unit)? {
                                     if (call.connectedAt == null) call.connectedAt = SystemClock.elapsedRealtime()
                                     call.connected = true
                                 }
-                                "failed", "closed" -> fail()
+
+                                "failed", "closed" -> {
+                                    fail()
+                                }
                             }
                         })
                 }

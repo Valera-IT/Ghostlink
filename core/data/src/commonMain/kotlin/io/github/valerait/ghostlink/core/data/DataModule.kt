@@ -15,7 +15,14 @@ fun dataModule(emulatorHost: String? = null): Module =
     module {
         single<AccountKeyStore> { SecureAccountKeyStore(get()) }
         single {
-            FirebaseBackend(keys = get(), scope = get(), cacheDirectory = get(), emulatorHost = emulatorHost, thisDevice = get(), secureStore = get())
+            FirebaseBackend(
+                keys = get(),
+                scope = get(),
+                cacheDirectory = get(),
+                emulatorHost = emulatorHost,
+                thisDevice = get(),
+                secureStore = get(),
+            )
         }
         single { get<FirebaseBackend>().auth }
         single { get<FirebaseBackend>().users }

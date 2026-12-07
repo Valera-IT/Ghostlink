@@ -206,7 +206,10 @@ fun DevicesScreen(
 }
 
 @Composable
-private fun HistoryCodeDialogs(viewModel: DevicesViewModel, busy: Boolean) {
+private fun HistoryCodeDialogs(
+    viewModel: DevicesViewModel,
+    busy: Boolean,
+) {
     val code by viewModel.historyCode.collectAsStateWithLifecycle()
     val needsCode by viewModel.needsHistoryCode.collectAsStateWithLifecycle()
     val invalidCode by viewModel.historyCodeError.collectAsStateWithLifecycle()

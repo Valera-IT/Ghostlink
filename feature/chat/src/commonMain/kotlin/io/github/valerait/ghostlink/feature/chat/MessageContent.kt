@@ -49,7 +49,6 @@ import io.github.valerait.ghostlink.core.model.MessageStatus
 import io.github.valerait.ghostlink.core.model.ReplyTo
 import io.github.valerait.ghostlink.core.ui.resources.Res
 import io.github.valerait.ghostlink.core.ui.resources.chat_attachment_expired
-import io.github.valerait.ghostlink.core.ui.resources.chat_protected_unavailable
 import io.github.valerait.ghostlink.core.ui.resources.chat_deleted
 import io.github.valerait.ghostlink.core.ui.resources.chat_photo
 import io.github.valerait.ghostlink.core.ui.resources.chat_photo_discard
@@ -57,6 +56,7 @@ import io.github.valerait.ghostlink.core.ui.resources.chat_photo_not_sent
 import io.github.valerait.ghostlink.core.ui.resources.chat_photo_open
 import io.github.valerait.ghostlink.core.ui.resources.chat_photo_remove
 import io.github.valerait.ghostlink.core.ui.resources.chat_photo_retry
+import io.github.valerait.ghostlink.core.ui.resources.chat_protected_unavailable
 import org.jetbrains.compose.resources.stringResource
 
 // Содержимое сообщений: текст, фото в пузыре, загружающееся фото, выбранное фото над полем ввода, подписи цитат.

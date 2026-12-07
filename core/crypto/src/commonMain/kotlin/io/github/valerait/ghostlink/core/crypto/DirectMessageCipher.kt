@@ -11,7 +11,9 @@ import io.github.valerait.ghostlink.core.model.UserId
 
 /** Direct-chat envelope. The caller supplies a peer key that has already been authenticated. */
 object DirectMessageCipher {
-    enum class Part(internal val tag: Byte) {
+    enum class Part(
+        internal val tag: Byte,
+    ) {
         TEXT(1),
         REPLY_PREVIEW(2),
         ATTACHMENT(3),
@@ -39,8 +41,10 @@ object DirectMessageCipher {
         context: Context,
         plaintext: ByteArray,
     ): ByteArray =
-        byteArrayOf(VERSION) + key(identity, recipientPublicKey, context.chatId)
-            .cipher().encryptBlocking(plaintext, associatedData = associatedData(context))
+        byteArrayOf(VERSION) +
+            key(identity, recipientPublicKey, context.chatId)
+                .cipher()
+                .encryptBlocking(plaintext, associatedData = associatedData(context))
 
     fun decrypt(
         identity: HistoryRecovery.Identity,
@@ -49,16 +53,25 @@ object DirectMessageCipher {
         ciphertext: ByteArray,
     ): ByteArray {
         require(ciphertext.size >= OVERHEAD && ciphertext[0] == VERSION) { "Unsupported direct message envelope" }
-        return key(identity, peerPublicKey, context.chatId).cipher()
+        return key(identity, peerPublicKey, context.chatId)
+            .cipher()
             .decryptBlocking(ciphertext.copyOfRange(1, ciphertext.size), associatedData = associatedData(context))
     }
 
-    private fun key(identity: HistoryRecovery.Identity, peer: ByteArray, chatId: ChatId): AES.GCM.Key {
-        val shared = identity.privateKey.sharedSecretGenerator()
-            .generateSharedSecretToByteArrayBlocking(LinkCrypto.decodePublicKey(peer))
+    private fun key(
+        identity: HistoryRecovery.Identity,
+        peer: ByteArray,
+        chatId: ChatId,
+    ): AES.GCM.Key {
+        val shared =
+            identity.privateKey
+                .sharedSecretGenerator()
+                .generateSharedSecretToByteArrayBlocking(LinkCrypto.decodePublicKey(peer))
         try {
-            val derived = hkdf.secretDerivation(SHA256, 256.bits, salt = null, info = domain + field(chatId.value))
-                .deriveSecretToByteArrayBlocking(shared)
+            val derived =
+                hkdf
+                    .secretDerivation(SHA256, 256.bits, salt = null, info = domain + field(chatId.value))
+                    .deriveSecretToByteArrayBlocking(shared)
             return try {
                 aesGcm.keyDecoder().decodeFromByteArrayBlocking(AES.Key.Format.RAW, derived)
             } finally {

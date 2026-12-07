@@ -51,11 +51,14 @@ internal fun EggplantEmoji(
         if (taps == 0) return@LaunchedEffect
         val direction = if (taps % 2 == 0) 1f else -1f
         launch {
-            zoom.animateTo(1f, keyframes {
-                durationMillis = EGGPLANT_WOBBLE_MILLIS
-                (4f / 3f) at 90
-                (4f / 3f) at 200
-            })
+            zoom.animateTo(
+                1f,
+                keyframes {
+                    durationMillis = EGGPLANT_WOBBLE_MILLIS
+                    (4f / 3f) at 90
+                    (4f / 3f) at 200
+                },
+            )
         }
         rotation.animateTo(
             0f,
@@ -99,7 +102,10 @@ internal class EggplantSplashState {
     }
 }
 
-internal data class EggplantWave(val id: Int, val origin: Offset)
+internal data class EggplantWave(
+    val id: Int,
+    val origin: Offset,
+)
 
 @Composable
 internal fun EggplantSplash(
@@ -140,11 +146,12 @@ private fun spreadDrops(wave: Int): List<SpreadDrop> {
         SpreadDrop(
             x = (lane + 0.25f + random.nextFloat() * 0.5f) / DROPS_PER_WAVE,
             height = random.nextFloat(),
-            timing = EggplantDropTiming(
-                delayMillis = random.nextInt(0, 110),
-                flightMillis = random.nextInt(310, 540),
-                dripMillis = random.nextInt(3_450, 4_950),
-            ),
+            timing =
+                EggplantDropTiming(
+                    delayMillis = random.nextInt(0, 110),
+                    flightMillis = random.nextInt(310, 540),
+                    dripMillis = random.nextInt(3_450, 4_950),
+                ),
             width = 12f + random.nextFloat() * 24f,
             trail = 55f + random.nextFloat() * 120f,
         )
@@ -197,7 +204,11 @@ private fun DrawScope.drawSpreadDrop(
     }
 }
 
-private fun DrawScope.drawSpreadTrail(position: Offset, width: Float, length: Float) {
+private fun DrawScope.drawSpreadTrail(
+    position: Offset,
+    width: Float,
+    length: Float,
+) {
     val (x, y) = position
     val trailTop = y - length
     val trail =

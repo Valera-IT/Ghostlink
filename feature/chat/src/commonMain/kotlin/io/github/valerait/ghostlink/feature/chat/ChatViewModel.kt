@@ -110,7 +110,10 @@ data class ChatUiState(
 )
 
 sealed interface ChatAction {
-    data class React(val messageId: MessageId, val emoji: String?) : ChatAction
+    data class React(
+        val messageId: MessageId,
+        val emoji: String?,
+    ) : ChatAction
 
     /** Чат на экране или ушёл с него: «прочитано» ставим, только пока его видно. */
     data class VisibilityChanged(
@@ -212,7 +215,13 @@ class ChatViewModel(
     private val selection = combine(replyingToId, editingId) { replyingTo, editing -> replyingTo to editing }
 
     val state: StateFlow<ChatUiState> =
-        combine(chat, messagesAndHistory, people, selection, drafts) { chat, history, people, (replyingToId, editingId), (attached, outgoing) ->
+        combine(
+            chat,
+            messagesAndHistory,
+            people,
+            selection,
+            drafts,
+        ) { chat, history, people, (replyingToId, editingId), (attached, outgoing) ->
             val (messages, hasOlder) = history
             val readUpTo = chat?.othersReadUpTo(me)
             val allReadUpTo = chat?.allReadUpTo(me)
@@ -254,8 +263,10 @@ class ChatViewModel(
     init {
         viewModelScope.launch {
             combine(visible, chat) { visible, chat ->
-                chat?.takeIf { visible && it.group == null && me in it.members }
-                    ?.members?.singleOrNull { it != me }
+                chat
+                    ?.takeIf { visible && it.group == null && me in it.members }
+                    ?.members
+                    ?.singleOrNull { it != me }
             }.filterNotNull()
                 .distinctUntilChanged()
                 .collect { users.sharePresence(me, it) }
@@ -313,7 +324,9 @@ class ChatViewModel(
                 editingId.value = null
             }
 
-            is ChatAction.React -> chats.setReaction(chatId, action.messageId, me, action.emoji)
+            is ChatAction.React -> {
+                chats.setReaction(chatId, action.messageId, me, action.emoji)
+            }
 
             is ChatAction.Delete -> {
                 delete(action.messageId)

@@ -70,7 +70,10 @@ interface UserRepository {
         online: Boolean,
     )
 
-    fun sharePresence(id: UserId, viewer: UserId) {}
+    fun sharePresence(
+        id: UserId,
+        viewer: UserId,
+    ) {}
 
     /** JPEG фото профиля версии [version] (см. [User.avatarVersion]); null — фото нет или его уже сменили. */
     suspend fun getAvatar(
@@ -191,7 +194,12 @@ interface ChatRepository :
         attachment: Attachment? = null,
     )
 
-    fun setReaction(chatId: ChatId, messageId: MessageId, userId: UserId, emoji: String?)
+    fun setReaction(
+        chatId: ChatId,
+        messageId: MessageId,
+        userId: UserId,
+        emoji: String?,
+    )
 
     /**
      * Исправляет текст своего сообщения. [isLatest] — сообщение последнее в чате:

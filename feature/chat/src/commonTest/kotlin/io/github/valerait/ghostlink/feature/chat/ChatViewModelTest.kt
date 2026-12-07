@@ -59,13 +59,29 @@ class ChatViewModelTest {
         runTest {
             val (backend, chatId, vm) = setUp()
             backend.sendMessage(chatId, FRIEND, "Привет")
-            val id = vm.state.value.messages().single().message.id
+            val id =
+                vm.state.value
+                    .messages()
+                    .single()
+                    .message.id
             backend.setReaction(chatId, id, FRIEND, "👍")
             vm.onAction(ChatAction.React(id, "👍"))
             vm.onAction(ChatAction.React(id, "🔥"))
-            assertEquals(mapOf(FRIEND.value to "👍", vm.me.value to "🔥"), vm.state.value.messages().single().message.reactions)
+            assertEquals(
+                mapOf(FRIEND.value to "👍", vm.me.value to "🔥"),
+                vm.state.value
+                    .messages()
+                    .single()
+                    .message.reactions,
+            )
             vm.onAction(ChatAction.React(id, null))
-            assertEquals(mapOf(FRIEND.value to "👍"), vm.state.value.messages().single().message.reactions)
+            assertEquals(
+                mapOf(FRIEND.value to "👍"),
+                vm.state.value
+                    .messages()
+                    .single()
+                    .message.reactions,
+            )
         }
 
     @Test
