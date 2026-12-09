@@ -23,7 +23,8 @@ export async function accessToken(env, projectId, { now = Date.now() / 1000 } = 
   if (cached && cached.expiresAt > now) return cached.token;
 
   const account = serviceAccount(env, projectId);
-  const assertion = await signJwt(account, now);
+  const iat = Math.floor(now);
+  const assertion = await signJwt(account, { iss: account.client_email, scope: SCOPES, aud: TOKEN_URL, iat, exp: iat + 3600 });
   const response = await fetch(TOKEN_URL, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -47,10 +48,22 @@ function serviceAccount(env, projectId) {
   return account;
 }
 
-async function signJwt(account, now) {
-  const iat = Math.floor(now);
+export async function deviceCustomToken(env, projectId, uid, deviceId, sessionId) {
+  const account = serviceAccount(env, projectId);
+  const iat = Math.floor(Date.now() / 1000);
+  return signJwt(account, {
+    iss: account.client_email,
+    sub: account.client_email,
+    aud: 'https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit',
+    iat,
+    exp: iat + 60,
+    uid,
+    claims: { ghostlink_device: deviceId, ghostlink_session: sessionId },
+  });
+}
+
+async function signJwt(account, claims) {
   const header = { alg: 'RS256', typ: 'JWT', kid: account.private_key_id };
-  const claims = { iss: account.client_email, scope: SCOPES, aud: TOKEN_URL, iat, exp: iat + 3600 };
   const unsigned = `${base64Url(JSON.stringify(header))}.${base64Url(JSON.stringify(claims))}`;
   const key = await crypto.subtle.importKey('pkcs8', pemBody(account.private_key), { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, [
     'sign',

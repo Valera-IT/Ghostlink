@@ -100,6 +100,25 @@ describe('chats/{a_b}/messages/{id}', () => {
     await assertSucceeds(batch.commit());
   });
 
+  test('участники ставят, меняют и снимают только свою реакцию', async () => {
+    await seedChat();
+    const path = `chats/${CHAT}/messages/m1`;
+    const alice = doc(account('alice'), path);
+    const bob = doc(account('bob'), path);
+    await assertSucceeds(setDoc(alice, message('alice')));
+    await assertSucceeds(updateDoc(bob, { 'reactions.bob': '👍' }));
+    await assertSucceeds(updateDoc(alice, { 'reactions.alice': '❤️' }));
+    await assertFails(updateDoc(bob, { 'reactions.alice': deleteField() }));
+    await assertFails(updateDoc(bob, { 'reactions.bob': 'unknown' }));
+    await assertFails(updateDoc(doc(account('mallory'), path), { 'reactions.mallory': '🔥' }));
+    for (const emoji of ['👍', '❤️', '😂', '🔥', '🥰', '😢', '😮', '👏', '😁', '🙏']) {
+      await assertSucceeds(updateDoc(bob, { 'reactions.bob': emoji }));
+    }
+    await assertSucceeds(updateDoc(bob, { 'reactions.bob': deleteField() }));
+    await assertSucceeds(updateDoc(alice, { text: deleteField(), reactions: deleteField(), deletedAt: serverTimestamp() }));
+    await assertFails(updateDoc(bob, { 'reactions.bob': '👍' }));
+  });
+
   test('сообщения читают только участники', async () => {
     await seedChat();
     await assertSucceeds(getDocs(collection(account('bob'), `chats/${CHAT}/messages`)));

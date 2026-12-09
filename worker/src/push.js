@@ -6,13 +6,10 @@
 
 import { accessToken } from './google.js';
 
-/** Сколько символов текста уходит в уведомление. */
-export const PREVIEW_LENGTH = 100;
-
 /** Push только о свежем сообщении: старое уже не новость, а повтор запроса не будит получателя снова. */
 const MAX_MESSAGE_AGE_MS = 5 * 60 * 1000;
 
-/** Имя автора и состав чата меняются редко: держим их в памяти изолята. */
+/** Кэш имён авторов и идентификаторов доставленных уведомлений. */
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const CACHE_SIZE = 1000;
 const names = new Map();
@@ -40,8 +37,6 @@ export async function push({ env, user, chatId, body, token, HttpError }) {
     senderId: user.uid,
     senderName: sender?.name ?? '',
     chatName: chat?.type === 'group' ? (chat.name ?? '') : '',
-    text: (message.text || recordingPreview(message.attachment)).slice(0, PREVIEW_LENGTH),
-    photo: String(message.attachment?.type === 'photo'),
   };
 
   const admin = await accessToken(env, user.projectId);
@@ -178,12 +173,6 @@ function remember(cache, key, value) {
 export function resetPushCaches() {
   names.clear();
   pushed.clear();
-}
-
-function recordingPreview(attachment) {
-  if (!['voice', 'video'].includes(attachment?.type)) return '';
-  const seconds = Math.floor((attachment.duration ?? 0) / 1000);
-  return `${attachment.type === 'voice' ? '🎤' : '🎥'} ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
 // Дожидаемся всех устройств до ответа об ошибке: повтор не должен обогнать ещё идущую отправку.

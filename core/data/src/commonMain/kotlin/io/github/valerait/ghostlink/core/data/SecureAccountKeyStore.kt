@@ -21,6 +21,7 @@ internal class SecureAccountKeyStore(
     }
 
     override fun clear() {
+        store.read(USER)?.decodeToString()?.let { store.delete(historyStorageKey(it)) }
         store.delete(USER)
         store.delete(VALUE)
     }

@@ -1,5 +1,7 @@
 package io.github.valerait.ghostlink.feature.chat
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -23,8 +25,11 @@ import io.github.valerait.ghostlink.core.ui.resources.chat_edit
 import io.github.valerait.ghostlink.core.ui.resources.chat_reply
 import org.jetbrains.compose.resources.stringResource
 
+internal val reactionChoices = listOf("👍", "❤️", "😂", "🔥", "🥰", "😢", "😮", "👏", "😁", "🙏")
+
 /** Действия из меню сообщения (долгое нажатие), как в Telegram. */
 internal data class MessageActions(
+    val onReact: (String) -> Unit,
     val onReply: () -> Unit,
     val onEdit: () -> Unit,
     val onDelete: () -> Unit,
@@ -46,6 +51,18 @@ internal fun MessageMenu(
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         if (sent) {
+            Column {
+                reactionChoices.chunked(5).forEach { choices ->
+                    Row {
+                        choices.forEach { emoji ->
+                            TextButton(onClick = {
+                                onDismiss()
+                                actions.onReact(emoji)
+                            }) { Text(emoji) }
+                        }
+                    }
+                }
+            }
             DropdownMenuItem(
                 text = { Text(stringResource(Res.string.chat_reply)) },
                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = null) },

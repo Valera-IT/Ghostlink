@@ -65,6 +65,7 @@ class DemoBackend(
                 when (attachmentType) {
                     "photo" -> BOT_PHOTO_REPLY
                     "voice" -> "Голосовое получил! В демо-режиме оно хранится только на этом устройстве 👻"
+                    "video_square" -> "Видео получил! В демо-режиме оно хранится только на этом устройстве 👻"
                     "video" -> "Видеокружок получил! В демо-режиме он хранится только на этом устройстве 👻"
                     else -> BOT_REPLIES[botReplyIndex++ % BOT_REPLIES.size]
                 }

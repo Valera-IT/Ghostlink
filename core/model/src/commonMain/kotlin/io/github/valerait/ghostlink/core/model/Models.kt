@@ -86,6 +86,7 @@ data class LastMessage(
     val ttl: Duration? = null,
     /** Последнее сообщение — фото: в списке чатов показываем «📷 Фото». */
     val photo: Boolean = false,
+    val protected: Boolean = false,
 ) {
     fun isExpired(now: Instant): Boolean = expiresAt(sentAt, ttl)?.let { now >= it } == true
 }
@@ -123,7 +124,10 @@ data class Chat(
     val disappearing: DisappearingTimer? = null,
     /** Название и админ группы; null — личный чат пары. */
     val group: GroupInfo? = null,
+    val secureTextReady: Set<UserId> = emptySet(),
 ) {
+    val protectedText: Boolean get() = group == null && members.size == 2 && secureTextReady.containsAll(members)
+
     val isGroup: Boolean get() = group != null
 
     /** Собеседник в личном чате; в группе — первый другой участник, поэтому для групп не используется. */
@@ -211,6 +215,9 @@ data class Message(
     /** Фото в сообщении; у удалённого сообщения пропадает вместе с текстом. */
     val attachment: Attachment? = null,
     val attachmentExpired: Boolean = false,
+    val protected: Boolean = false,
+    val protectedUnavailable: Boolean = false,
+    val reactions: Map<String, String> = emptyMap(),
 ) {
     val deleted: Boolean get() = deletedAt != null
 

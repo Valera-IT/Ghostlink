@@ -21,6 +21,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.core.content.ContextCompat
 import io.github.valerait.ghostlink.core.model.Attachment
 import kotlinx.coroutines.Job
@@ -162,11 +163,12 @@ actual fun RecordingPlayer(
     bytes: ByteArray,
     video: Boolean,
     modifier: Modifier,
+    cornerRadius: Dp,
 ) {
     val context = LocalContext.current
     val file = remember(bytes) { File.createTempFile("play-", if (video) ".mp4" else ".m4a", context.cacheDir).apply { writeBytes(bytes) } }
     if (video) {
-        InlineVideoSurface(file, modifier)
+        InlineVideoSurface(file, modifier, cornerRadius)
     } else {
         val player =
             remember(file) {

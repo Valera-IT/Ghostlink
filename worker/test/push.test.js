@@ -3,10 +3,10 @@ import { beforeEach, test } from 'node:test';
 import { GOOGLE_KEYS_URL } from '../src/auth.js';
 import { resetAccessTokens, TOKEN_URL } from '../src/google.js';
 import worker from '../src/index.js';
-import { PREVIEW_LENGTH, resetPushCaches } from '../src/push.js';
+import { resetPushCaches } from '../src/push.js';
 import { idToken, JWKS, PROJECT } from './helpers.js';
 
-const { privateKey } = await crypto.subtle.generateKey(
+const { privateKey, publicKey } = await crypto.subtle.generateKey(
   { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
   true,
   ['sign', 'verify'],
@@ -83,9 +83,18 @@ beforeEach(() => {
       return Response.json({ name: 'ok' });
     }
     const path = decodeURIComponent(new URL(url).pathname).slice(ROOT.length);
+    if (path.startsWith('sessionCutoffs/')) return new Response('{}', { status: 404 });
     const auth = init.headers.authorization;
+    if (path.startsWith('deviceSessionPolicies/')) {
+      if (path !== `deviceSessionPolicies/${uidOf(auth)}`) return new Response('{}', { status: 403 });
+      return docs[path] ? Response.json({}) : new Response('{}', { status: 404 });
+    }
     if (init.method === 'PATCH') {
       assert.equal(auth, `Bearer ${ADMIN}`);
+      if (path.includes('/deviceSessions/')) {
+        docs[path] = JSON.parse(init.body).fields;
+        return Response.json({});
+      }
       deleted.push(path);
       delete docs[path].pushToken;
       return Response.json({});
@@ -123,8 +132,6 @@ test('recipient devices with a token get a data message, the author does not', a
     senderId: 'alice',
     senderName: 'Алиса',
     chatName: '',
-    text: 'Привет!',
-    photo: 'false',
   });
   assert.equal(fcm[0].android.priority, 'HIGH');
 });
@@ -136,11 +143,11 @@ test('group push names the group and reaches every other member', async () => {
   assert.equal(fcm[0].data.chatName, 'Друзья');
 });
 
-test('photo and long text are previewed', async () => {
+test('push omits message text and attachment metadata', async () => {
   await call({ chatId: 'alice_bob', messageId: 'photo' });
-  assert.equal(fcm[0].data.photo, 'true');
+  assert.equal(fcm[0].data.photo, undefined);
   await call({ chatId: 'alice_bob', messageId: 'long' });
-  assert.equal(fcm[1].data.text.length, PREVIEW_LENGTH);
+  assert.equal(fcm[1].data.text, undefined);
 });
 
 test('muted chat is not pushed', async () => {
@@ -233,4 +240,27 @@ test('only caller can notify and only while invitation is ringing and fresh', as
   invite.state = 'ringing';
   invite.created = new Date(0).toISOString();
   assert.equal((await send('alice')).body.sent, 0);
+});
+
+test('password sessions can exchange for a signed token only after policy enrollment', async () => {
+  const body = { deviceId: 'my-phone', uid: 'bob' };
+  const legacy = await call(body, 'alice', '/sessions/exchange');
+  assert.equal(legacy.status, 200);
+  assert.deepEqual(legacy.body, { customToken: null });
+
+  docs['deviceSessionPolicies/alice'] = {};
+  const exchange = await call(body, 'alice', '/sessions/exchange');
+  assert.equal(exchange.status, 200);
+  const [header, payload, signature] = exchange.body.customToken.split('.');
+  const claims = JSON.parse(Buffer.from(payload, 'base64url'));
+  assert.equal(claims.uid, 'alice');
+  assert.equal(claims.sub, serviceAccount.client_email);
+  assert.equal(claims.exp - claims.iat, 60);
+  assert.equal(claims.claims.ghostlink_device, 'my-phone');
+  const stored = docs['users/alice/deviceSessions/my-phone'].sessionId.stringValue;
+  assert.equal(claims.claims.ghostlink_session, stored);
+  assert.ok(await crypto.subtle.verify('RSASSA-PKCS1-v1_5', publicKey, Buffer.from(signature, 'base64url'), Buffer.from(`${header}.${payload}`)));
+
+  await call(body, 'alice', '/sessions/exchange');
+  assert.notEqual(docs['users/alice/deviceSessions/my-phone'].sessionId.stringValue, stored);
 });

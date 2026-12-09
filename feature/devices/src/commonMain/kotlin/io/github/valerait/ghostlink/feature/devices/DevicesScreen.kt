@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -37,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.valerait.ghostlink.core.model.Device
@@ -64,6 +66,12 @@ import io.github.valerait.ghostlink.core.ui.resources.devices_sign_out_others_hi
 import io.github.valerait.ghostlink.core.ui.resources.devices_sign_out_others_title
 import io.github.valerait.ghostlink.core.ui.resources.devices_this
 import io.github.valerait.ghostlink.core.ui.resources.devices_title
+import io.github.valerait.ghostlink.core.ui.resources.history_code_body
+import io.github.valerait.ghostlink.core.ui.resources.history_code_enter
+import io.github.valerait.ghostlink.core.ui.resources.history_code_invalid
+import io.github.valerait.ghostlink.core.ui.resources.history_code_restore
+import io.github.valerait.ghostlink.core.ui.resources.history_code_title
+import io.github.valerait.ghostlink.core.ui.resources.history_code_warning
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -125,6 +133,13 @@ fun DevicesScreen(
             SectionTitle(stringResource(Res.string.devices_this))
             state.thisDevice?.let { DeviceRow(it, subtitle = stringResource(Res.string.devices_active_now)) }
 
+            if (viewModel.historyAvailable) {
+                ListItem(
+                    headlineContent = { Text(stringResource(Res.string.history_code_title)) },
+                    modifier = Modifier.clickable(enabled = !state.busy, onClick = viewModel::prepareHistoryKey),
+                )
+            }
+
             if (state.others.isNotEmpty()) {
                 SectionTitle(stringResource(Res.string.devices_others))
                 state.others.forEach { device ->
@@ -180,11 +195,61 @@ fun DevicesScreen(
             },
         )
     }
+    HistoryCodeDialogs(viewModel, state.busy)
     state.newRecoveryCode?.let { code ->
         RecoveryCodeDialog(
             code = code,
             title = stringResource(Res.string.devices_new_key_title),
             onDismiss = { viewModel.onAction(DevicesAction.RecoveryCodeShown) },
+        )
+    }
+}
+
+@Composable
+private fun HistoryCodeDialogs(
+    viewModel: DevicesViewModel,
+    busy: Boolean,
+) {
+    val code by viewModel.historyCode.collectAsStateWithLifecycle()
+    val needsCode by viewModel.needsHistoryCode.collectAsStateWithLifecycle()
+    val invalidCode by viewModel.historyCodeError.collectAsStateWithLifecycle()
+    code?.let {
+        RecoveryCodeDialog(
+            code = it,
+            title = stringResource(Res.string.history_code_title),
+            onDismiss = viewModel::closeHistoryKey,
+            body = stringResource(Res.string.history_code_body),
+            warning = stringResource(Res.string.history_code_warning),
+            formattedCode = it,
+        )
+    }
+    if (needsCode) {
+        var input by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { if (!busy) viewModel.closeHistoryKey() },
+            title = { Text(stringResource(Res.string.history_code_restore)) },
+            text = {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it.take(100) },
+                    label = { Text(stringResource(Res.string.history_code_enter)) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    isError = invalidCode,
+                    supportingText = if (invalidCode) ({ Text(stringResource(Res.string.history_code_invalid)) }) else null,
+                    singleLine = true,
+                    enabled = !busy,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.restoreHistoryKey(input) }, enabled = !busy && input.isNotBlank()) {
+                    Text(stringResource(Res.string.history_code_restore))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::closeHistoryKey, enabled = !busy) {
+                    Text(stringResource(Res.string.action_cancel))
+                }
+            },
         )
     }
 }

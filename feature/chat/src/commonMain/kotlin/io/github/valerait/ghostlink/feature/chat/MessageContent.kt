@@ -56,6 +56,7 @@ import io.github.valerait.ghostlink.core.ui.resources.chat_photo_not_sent
 import io.github.valerait.ghostlink.core.ui.resources.chat_photo_open
 import io.github.valerait.ghostlink.core.ui.resources.chat_photo_remove
 import io.github.valerait.ghostlink.core.ui.resources.chat_photo_retry
+import io.github.valerait.ghostlink.core.ui.resources.chat_protected_unavailable
 import org.jetbrains.compose.resources.stringResource
 
 // Содержимое сообщений: текст, фото в пузыре, загружающееся фото, выбранное фото над полем ввода, подписи цитат.
@@ -238,7 +239,9 @@ internal fun MessageBody(
             RecordingMessage(chatId, attachment, onLongPress)
         }
     }
-    if (message.text.isNotEmpty()) {
+    if (message.protectedUnavailable) {
+        Text(stringResource(Res.string.chat_protected_unavailable), color = mutedContentColor())
+    } else if (message.text.isNotEmpty()) {
         if (attachment != null) Spacer(Modifier.height(4.dp))
         Text(message.text, style = MaterialTheme.typography.bodyLarge)
     }

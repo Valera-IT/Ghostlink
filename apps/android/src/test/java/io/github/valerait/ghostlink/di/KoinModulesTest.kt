@@ -2,6 +2,7 @@ package io.github.valerait.ghostlink.di
 
 import android.content.Context
 import androidx.lifecycle.SavedStateHandle
+import dev.gitlive.firebase.firestore.FirebaseFirestore
 import io.github.valerait.ghostlink.core.crypto.cryptoModule
 import io.github.valerait.ghostlink.core.demo.DemoBackend
 import io.github.valerait.ghostlink.core.demo.demoModule
@@ -38,9 +39,18 @@ class KoinModulesTest {
     // verify() смотрит на конструктор каждого типа в графе, даже если объект создаёт лямбда.
     // Context и SavedStateHandle даёт платформа (androidContext() и навигация),
     // остальное — значения, которые лямбды вычисляют сами: AppConfig(demoMode, versionName), androidThisDevice(context),
-    // загрузка фото в AvatarPhotos(load) — suspend-лямбда с двумя параметрами, то есть Function3.
+    // FirebaseFirestore создаётся внутри FirebaseBackend, загрузка фото — suspend-лямбда с двумя параметрами.
     private val extraTypes =
-        listOf(Context::class, SavedStateHandle::class, Boolean::class, String::class, DeviceId::class, Platform::class, Function3::class)
+        listOf(
+            Context::class,
+            SavedStateHandle::class,
+            Boolean::class,
+            String::class,
+            DeviceId::class,
+            Platform::class,
+            FirebaseFirestore::class,
+            Function3::class,
+        )
 
     @After
     fun tearDown() = stopKoin()

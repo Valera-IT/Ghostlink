@@ -1,19 +1,23 @@
 import { describe, test } from 'node:test';
 import { assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { Bytes, deleteDoc, deleteField, doc, getDoc, serverTimestamp, setDoc, Timestamp, updateDoc } from 'firebase/firestore';
-import { account, guest, seed } from './setup.js';
+import { Bytes, collection, deleteDoc, deleteField, doc, getDoc, getDocs, serverTimestamp, setDoc, Timestamp, updateDoc } from 'firebase/firestore';
+import { account, anonymous, guest, seed } from './setup.js';
 
 describe('users/{uid}', () => {
   test('профиль читает любой вошедший, гость — нет', async () => {
     await seed((db) => setDoc(doc(db, 'users/alice'), { name: 'Alice' }));
     await assertSucceeds(getDoc(doc(account('bob'), 'users/alice')));
     await assertFails(getDoc(doc(guest(), 'users/alice')));
+    await assertFails(getDoc(doc(anonymous('bob'), 'users/alice')));
+    await assertSucceeds(getDoc(doc(anonymous('alice'), 'users/alice')));
+    await assertFails(getDocs(collection(account('bob'), 'users')));
+    await assertFails(getDocs(collection(account('bob'), 'avatars')));
   });
 
   test('свой профиль создаётся и меняется', async () => {
     const db = account('alice');
     await assertSucceeds(setDoc(doc(db, 'users/alice'), { name: 'Alice' }));
-    await assertSucceeds(updateDoc(doc(db, 'users/alice'), { online: true, lastSeen: serverTimestamp() }));
+    await assertFails(updateDoc(doc(db, 'users/alice'), { online: true, lastSeen: serverTimestamp() }));
   });
 
   test('чужой профиль менять нельзя', async () => {
@@ -127,5 +131,35 @@ describe('users/{uid}/devices/{id}', () => {
     await assertSucceeds(setDoc(ref, { ...device(), pushToken: 'fcm-token' }));
     await assertSucceeds(updateDoc(ref, { lastActiveAt: serverTimestamp(), pushToken: 'new-token' }));
     await assertFails(setDoc(doc(account('bob'), 'users/alice/devices/d2'), { ...device(), pushToken: 'fcm-token' }));
+  });
+});
+
+describe('presence/{uid}', () => {
+  test('legacy public profile stays private until presence fields are removed', async () => {
+    await seed(db => setDoc(doc(db, 'users/alice'), { name: 'Alice', online: true }));
+    const owner = doc(account('alice'), 'users/alice');
+    const other = doc(account('bob'), 'users/alice');
+    await assertSucceeds(getDoc(owner));
+    await assertFails(getDoc(other));
+    await assertSucceeds(updateDoc(owner, { online: deleteField() }));
+    await assertSucceeds(getDoc(other));
+  });
+
+  test('only the owner can share presence with a direct chat participant', async () => {
+    await seed(db => setDoc(doc(db, 'chats/alice_bob'), { members: ['alice', 'bob'] }));
+    const alice = account('alice');
+    const bob = account('bob');
+    const grant = 'presence/alice/viewers/bob';
+    const status = 'presence/alice';
+    await assertSucceeds(setDoc(doc(alice, status), { online: true, lastSeen: serverTimestamp() }));
+    await assertFails(setDoc(doc(bob, status), { online: false, lastSeen: serverTimestamp() }));
+    await assertFails(getDoc(doc(bob, status)));
+    await assertFails(setDoc(doc(bob, grant), {}));
+    await assertFails(setDoc(doc(alice, 'presence/alice/viewers/carol'), {}));
+    await assertSucceeds(setDoc(doc(alice, grant), {}));
+    await assertSucceeds(getDoc(doc(bob, status)));
+    await assertFails(getDoc(doc(account('carol'), status)));
+    await assertSucceeds(deleteDoc(doc(alice, grant)));
+    await assertFails(getDoc(doc(bob, status)));
   });
 });

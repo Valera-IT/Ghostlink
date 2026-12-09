@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
@@ -50,6 +51,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import io.github.valerait.ghostlink.core.domain.repository.MediaStore
@@ -74,7 +76,9 @@ import io.github.valerait.ghostlink.core.ui.resources.chat_record_progress
 import io.github.valerait.ghostlink.core.ui.resources.chat_record_unavailable
 import io.github.valerait.ghostlink.core.ui.resources.chat_video
 import io.github.valerait.ghostlink.core.ui.resources.chat_video_camera
+import io.github.valerait.ghostlink.core.ui.resources.chat_video_circle
 import io.github.valerait.ghostlink.core.ui.resources.chat_video_gallery
+import io.github.valerait.ghostlink.core.ui.resources.chat_video_square
 import io.github.valerait.ghostlink.core.ui.resources.chat_voice
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -91,6 +95,7 @@ internal fun RecordingControls(
 ) {
     var holding by remember { mutableStateOf(false) }
     var videoMenu by remember { mutableStateOf(false) }
+    var videoType by remember { mutableStateOf<String?>(null) }
     var elapsed by remember { mutableLongStateOf(0L) }
     val recorder =
         rememberAudioRecorder(onRecorded = {
@@ -101,7 +106,7 @@ internal fun RecordingControls(
             onFailed()
         })
     val attachVideo: (Recording) -> Unit = {
-        onAttach(PhotoDraft(it.bytes, it.thumbnail, it.width, it.height, "video", it.duration))
+        onAttach(PhotoDraft(it.bytes, it.thumbnail, it.width, it.height, videoType ?: "video", it.duration))
     }
     val video = rememberVideoRecorder(onRecorded = attachVideo, onFailed = onFailed)
     val gallery = rememberVideoRecorder(fromGallery = true, onRecorded = attachVideo, onFailed = onFailed)
@@ -160,16 +165,27 @@ internal fun RecordingControls(
                 IconButton(onClick = onCall) { Icon(Icons.Default.Call, contentDescription = "Аудиозвонок") }
             }
             Box {
-                IconButton(onClick = { videoMenu = true }) { Icon(Icons.Default.Videocam, stringResource(Res.string.chat_video)) }
+                IconButton(onClick = {
+                    videoType = null
+                    videoMenu = true
+                }) { Icon(Icons.Default.Videocam, stringResource(Res.string.chat_video)) }
                 DropdownMenu(expanded = videoMenu, onDismissRequest = { videoMenu = false }) {
-                    DropdownMenuItem(text = { Text(stringResource(Res.string.chat_video_camera)) }, onClick = {
-                        videoMenu = false
-                        video()
-                    })
-                    DropdownMenuItem(text = { Text(stringResource(Res.string.chat_video_gallery)) }, onClick = {
-                        videoMenu = false
-                        gallery()
-                    })
+                    if (videoType == null) {
+                        DropdownMenuItem(text = { Text(stringResource(Res.string.chat_video_circle)) }, onClick = { videoType = "video" })
+                        DropdownMenuItem(
+                            text = { Text(stringResource(Res.string.chat_video_square)) },
+                            onClick = { videoType = "video_square" },
+                        )
+                    } else {
+                        DropdownMenuItem(text = { Text(stringResource(Res.string.chat_video_camera)) }, onClick = {
+                            videoMenu = false
+                            video()
+                        })
+                        DropdownMenuItem(text = { Text(stringResource(Res.string.chat_video_gallery)) }, onClick = {
+                            videoMenu = false
+                            gallery()
+                        })
+                    }
                 }
             }
         }
@@ -188,7 +204,7 @@ internal fun RecordingLabel(
         stringResource(
             when (type) {
                 "voice" -> Res.string.chat_voice
-                "video" -> Res.string.chat_video
+                "video", "video_square" -> Res.string.chat_video
                 else -> Res.string.chat_photo
             },
         )
@@ -220,7 +236,7 @@ internal fun RecordingMessage(
                     ) {
                         bytes = media.downloadWithProgress(chatId, attachment.key) { value -> scope.launch { progress = value } }
                     }
-                    if (attachment.type == "video") {
+                    if (attachment.type in listOf("video", "video_square")) {
                         AudioPlayback.pause()
                         activeVideo = attachment.key
                     }
@@ -238,14 +254,14 @@ internal fun RecordingMessage(
     }
     Column(
         Modifier.width(240.dp).combinedClickable(onClick = {
-            if (attachment.type == "video" ||
+            if (attachment.type in listOf("video", "video_square") ||
                 bytes == null
             ) {
                 load()
             }
         }, onLongClick = onLongPress),
     ) {
-        if (attachment.type == "video") {
+        if (attachment.type in listOf("video", "video_square")) {
             VideoMessageBody(chatId, attachment, bytes, loading, progress, load)
         } else if (bytes != null) {
             InlineVoice(bytes!!, attachment.duration)
@@ -351,12 +367,13 @@ private fun VoiceWaveform(
 @Composable
 private fun InlineVideo(
     bytes: ByteArray,
+    cornerRadius: Dp,
     onStop: () -> Unit,
 ) {
     val lifecycle = koinInject<io.github.valerait.ghostlink.core.platform.AppLifecycle>()
     val foreground by lifecycle.isForeground.collectAsState()
     LaunchedEffect(foreground) { if (!foreground) onStop() }
-    RecordingPlayer(bytes, video = true, modifier = Modifier.fillMaxSize())
+    RecordingPlayer(bytes, video = true, modifier = Modifier.fillMaxSize(), cornerRadius = cornerRadius)
 }
 
 @Suppress("MagicNumber") // Формат минут и секунд.
@@ -376,9 +393,11 @@ private fun VideoMessageBody(
     progress: Float?,
     onLoad: () -> Unit,
 ) {
-    Box(Modifier.size(220.dp).clip(CircleShape), contentAlignment = Alignment.Center) {
+    val cornerRadius = if (attachment.type == "video_square") 12.dp else 110.dp
+    val shape = RoundedCornerShape(cornerRadius)
+    Box(Modifier.size(220.dp).clip(shape), contentAlignment = Alignment.Center) {
         if (bytes != null && activeVideo == attachment.key) {
-            InlineVideo(bytes!!, onStop = { activeVideo = null })
+            InlineVideo(bytes!!, cornerRadius, onStop = { activeVideo = null })
         } else {
             ChatPhoto(chatId, attachment.thumbKey, Modifier.fillMaxSize())
             IconButton(onClick = {

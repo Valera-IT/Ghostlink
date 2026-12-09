@@ -16,24 +16,43 @@ const env = {
 
 /** Чаты поддельного Firestore: id → участники. Как и правила, чужой чат отдаёт 403. */
 let chats;
-let firestoreCalls;
+let protectedChats;
+let attachments;
+let revokedSessions;
 
 beforeEach(() => {
+  attachments = new Map();
+  protectedChats = new Set();
+  revokedSessions = new Set();
   chats = { alice_bob: ['alice', 'bob'], group1: ['alice', 'bob', 'carol'] };
-  firestoreCalls = 0;
   globalThis.fetch = async (url, init) => {
     if (url === GOOGLE_KEYS_URL) {
       return new Response(JSON.stringify({ keys: JWKS }), { headers: { 'cache-control': 'public, max-age=3600' } });
     }
-    const match = /\/v1\/projects\/([^/]+)\/databases\/\(default\)\/documents\/chats\/([^?]+)\?/.exec(url);
+    if (url.includes('/documents/sessionCutoffs/')) {
+      const uid = url.split('/').at(-1);
+      return new Response('{}', { status: revokedSessions.has(uid) ? 403 : 404 });
+    }
+    const match = /\/v1\/projects\/([^/]+)\/databases\/\(default\)\/documents\/chats\/([^?:]+)(?:\?|:runQuery)/.exec(url);
     assert.ok(match, `unexpected fetch ${url}`);
-    firestoreCalls++;
     const uid = JSON.parse(Buffer.from(init.headers.authorization.split('.')[1], 'base64url')).sub;
     const members = chats[match[2]];
     if (!members) return new Response('{}', { status: 403 });
     if (!members.includes(uid)) return new Response('{}', { status: 403 });
+    if (url.endsWith(':runQuery')) {
+      const { field, value } = JSON.parse(init.body).structuredQuery.where.fieldFilter;
+      const keyField = field.fieldPath.split('.')[1];
+      const keys = value.arrayValue.values.map(({ stringValue }) => stringValue);
+      return Response.json([...attachments.values()]
+        .filter((fields) => keys.includes(fields.attachment.mapValue.fields[keyField]?.stringValue))
+        .map((fields) => ({ document: { fields } })));
+    }
     const values = members.map((stringValue) => ({ stringValue }));
-    return Response.json({ fields: { members: { arrayValue: { values } } } });
+    const fields = { members: { arrayValue: { values } } };
+    if (protectedChats.has(match[2])) {
+      fields.secureTextReady = { mapValue: { fields: Object.fromEntries(members.map(id => [id, { booleanValue: true }])) } };
+    }
+    return Response.json({ fields });
   };
 });
 
@@ -63,11 +82,36 @@ test('member gets upload URLs for a photo and its preview', async () => {
 test('any group member can download, outsiders cannot', async () => {
   const { body } = await call('/media/upload', { chatId: 'group1', sizes: [1000] });
   const key = body.files[0].key;
+  attachments.set(key, { attachment: { mapValue: { fields: { key: { stringValue: key } } } } });
   const forCarol = await call('/media/download', { chatId: 'group1', keys: [key] }, 'carol');
   assert.equal(forCarol.status, 200);
   assert.ok(forCarol.body.urls[key].includes('X-Amz-Signature='));
+  assert.equal(new URL(forCarol.body.urls[key]).searchParams.get('X-Amz-Expires'), '60');
+  chats.group1 = ['alice'];
+  assert.equal((await call('/media/download', { chatId: 'group1', keys: [key] }, 'carol')).status, 403);
   assert.equal((await call('/media/download', { chatId: 'group1', keys: [key] }, 'mallory')).status, 403);
   assert.equal((await call('/media/upload', { chatId: 'group1', sizes: [1000] }, 'mallory')).status, 403);
+});
+
+test('download requires a live attachment reference', async () => {
+  const { body } = await call('/media/upload', { chatId: 'alice_bob', sizes: [1000] });
+  const key = body.files[0].key;
+  const download = () => call('/media/download', { chatId: 'alice_bob', keys: [key] }, 'bob');
+  assert.equal((await download()).status, 403);
+  const fields = {
+    attachment: { mapValue: { fields: { thumbKey: { stringValue: key } } } },
+    ttl: { integerValue: '3600' },
+    sentAt: { timestampValue: new Date(Date.now() - 3590_000).toISOString() },
+  };
+  attachments.set(key, fields);
+  const active = await download();
+  assert.equal(active.status, 200);
+  assert.ok(Number(new URL(active.body.urls[key]).searchParams.get('X-Amz-Expires')) <= 10);
+  fields.sentAt.timestampValue = new Date(Date.now() - 3601_000).toISOString();
+  assert.equal((await download()).status, 403);
+  delete fields.ttl;
+  fields.attachment.mapValue.fields.expired = { booleanValue: true };
+  assert.equal((await download()).status, 403);
 });
 
 test('files of another chat cannot be downloaded through a chat you are in', async () => {
@@ -78,11 +122,15 @@ test('files of another chat cannot be downloaded through a chat you are in', asy
   assert.equal(traversal.status, 403);
 });
 
-test('membership is checked once and then cached', async () => {
-  chats.cached = ['alice', 'bob'];
-  await call('/media/upload', { chatId: 'cached', sizes: [1] });
-  await call('/media/upload', { chatId: 'cached', sizes: [1] });
-  assert.equal(firestoreCalls, 1);
+test('revoked sessions cannot request new upload, download or TURN access', async () => {
+  revokedSessions.add('alice');
+  for (const [path, body] of [
+    ['/media/upload', { sizes: [1000] }],
+    ['/media/download', { keys: ['a'] }],
+    ['/calls/ice', {}],
+  ]) {
+    assert.equal((await call(path, { chatId: 'alice_bob', ...body })).status, 401);
+  }
 });
 
 test('rejects bad requests', async () => {
@@ -119,6 +167,7 @@ test('voice and video are signed with their MIME type and allow up to 12 MB', as
     const file = result.body.files[0];
     assert.ok(file.key.endsWith(`.${extension}`));
     assert.equal(file.headers['content-type'], type);
+    attachments.set(file.key, { attachment: { mapValue: { fields: { key: { stringValue: file.key } } } } });
     assert.equal((await call('/media/download', { chatId: 'alice_bob', keys: [file.key] })).status, 200);
   }
   assert.equal((await call('/media/upload', { chatId: 'alice_bob', sizes: [20], contentTypes: ['text/html'] })).status, 400);
@@ -165,4 +214,10 @@ test('managed TURN exchanges the server key for temporary ICE servers', async ()
   } finally {
     globalThis.fetch = upstream;
   }
+});
+
+test('protected text chats refuse uploads and TURN access', async () => {
+  protectedChats.add('alice_bob');
+  assert.equal((await call('/media/upload', { chatId: 'alice_bob', sizes: [1] })).status, 403);
+  assert.equal((await call('/calls/ice', { chatId: 'alice_bob' })).status, 403);
 });

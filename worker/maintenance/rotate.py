@@ -55,17 +55,12 @@ def trim(total, groups, remove):
     return total
 
 
-def rotate(apply):
-    import boto3
+def project_clients():
     from google.cloud import firestore
     from google.oauth2.service_account import Credentials
 
     config = tomllib.loads((Path(__file__).resolve().parents[1] / 'wrangler.toml').read_text())['vars']
-    bucket = config['B2_BUCKET']
     projects = config['FIREBASE_PROJECTS'].split(',')
-    s3 = boto3.client('s3', endpoint_url='https://' + config['B2_ENDPOINT'],
-                      region_name=config['B2_REGION'], aws_access_key_id=os.environ['B2_KEY_ID'],
-                      aws_secret_access_key=os.environ['B2_APP_KEY'])
     accounts = json.loads(os.environ['SERVICE_ACCOUNTS'])
     if isinstance(accounts, dict):
         accounts = [accounts]
@@ -73,7 +68,18 @@ def rotate(apply):
           for a in accounts if a['project_id'] in projects}
     if set(db) != set(projects):
         raise ValueError('Service account required for every configured project')
-    state = db[projects[0]].collection('maintenance').document('mediaRotation')
+    return config, db
+
+
+def rotate(apply):
+    import boto3
+
+    config, db = project_clients()
+    bucket = config['B2_BUCKET']
+    s3 = boto3.client('s3', endpoint_url='https://' + config['B2_ENDPOINT'],
+                      region_name=config['B2_REGION'], aws_access_key_id=os.environ['B2_KEY_ID'],
+                      aws_secret_access_key=os.environ['B2_APP_KEY'])
+    state = db[config['FIREBASE_PROJECTS'].split(',')[0]].collection('maintenance').document('mediaRotation')
     continuing = (state.get().to_dict() or {}).get('active', False)
     total = 0
     files = defaultdict(list)
@@ -88,9 +94,8 @@ def rotate(apply):
                 files[key].append(version)
                 chats.add((match[1], match[2]))
     print(f'Bucket usage: {total} bytes')
-    if total < HIGH and not continuing:
-        return
-    if apply:
+    should_trim = total >= HIGH or continuing
+    if apply and should_trim:
         state.set({'active': True})
     messages = []
     for project, chat in sorted(chats):
@@ -111,9 +116,16 @@ def rotate(apply):
         for version in versions:
             s3.delete_object(Bucket=bucket, Key=version['Key'], VersionId=version['VersionId'])
 
-    total = trim(total, plan(files, messages, cutoff), remove if apply else None)
+    groups = plan(files, messages, cutoff)
+    for refs, _, _, versions in groups:
+        if not refs:
+            if apply:
+                remove(refs, versions)
+            total -= sum(version['Size'] for version in versions)
+    if should_trim:
+        total = trim(total, (group for group in groups if group[0]), remove if apply else None)
     print(f'{"Remaining" if apply else "Projected"} usage: {total} bytes')
-    if apply and total <= LOW:
+    if apply and should_trim and total <= LOW:
         state.set({'active': False})
 
 

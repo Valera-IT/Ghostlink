@@ -121,18 +121,19 @@ class WorkerMediaStoreTest {
         }
 
     @Test
-    fun ownUploadIsServedFromCacheWithoutNetwork() =
+    fun ownUploadChecksAccessBeforeServingCache() =
         runTest {
             val store = store()
             val keys = store.upload(chat, listOf(byteArrayOf(7, 7)))
             requests.clear()
 
             assertContentEquals(byteArrayOf(7, 7), store.download(chat, keys[0]))
-            assertTrue(requests.isEmpty())
+            assertEquals(1, requests.size)
+            assertEquals("https://worker.example/media/download", requests.single().url.toString())
         }
 
     @Test
-    fun downloadAsksWorkerOnceThenUsesDiskCache() =
+    fun downloadChecksAccessEachTimeAndUsesDiskCache() =
         runTest {
             bucket["https://b2/9"] = byteArrayOf(9)
             val key = MediaKey("p/alice_bob/bob/b-9.jpg")
@@ -140,7 +141,18 @@ class WorkerMediaStoreTest {
             assertContentEquals(byteArrayOf(9), store().download(chat, key))
             // Новый экземпляр — как после перезапуска приложения: файл уже на диске.
             assertContentEquals(byteArrayOf(9), store().download(chat, key))
-            assertEquals(2, requests.size)
+            assertEquals(3, requests.size)
+        }
+
+    @Test
+    fun cachedMediaIsNotReturnedAfterAccessIsRevoked() =
+        runTest {
+            bucket["https://b2/9"] = byteArrayOf(9)
+            val key = MediaKey("p/alice_bob/bob/b-9.jpg")
+            val media = store()
+            assertContentEquals(byteArrayOf(9), media.download(chat, key))
+            worker = { respondError(HttpStatusCode.Forbidden) }
+            assertFailsWith<GhostlinkError.PermissionDenied> { media.download(chat, key) }
         }
 
     @Test

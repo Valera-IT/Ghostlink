@@ -42,8 +42,8 @@ internal class EmulatorClient(
     private val authClient = Firebase.firebaseAuth(app).apply { useEmulator(HOST, AUTH_PORT) }
     val db = Firebase.firestore(app).apply { useEmulator(HOST, FIRESTORE_PORT) }
 
-    val auth = FirebaseAuthRepository(authClient, InMemoryAccountKeyStore(), scope)
-    val users = FirebaseUserRepository(db, scope)
+    val auth = FirebaseAuthRepository(authClient, InMemoryAccountKeyStore(), db, scope)
+    val users = FirebaseUserRepository(db, scope, currentUid = { authClient.currentUser?.uid })
     val chats = FirebaseChatRepository(db, scope)
     val devices = FirebaseDeviceRepository(db)
     val links = FirebaseLinkRepository(db, authClient)

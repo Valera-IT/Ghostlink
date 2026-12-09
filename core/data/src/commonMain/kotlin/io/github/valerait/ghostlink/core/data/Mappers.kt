@@ -65,8 +65,15 @@ internal fun ChatDto.toChat(id: String): Chat? {
                     sentAt = it.sentAt?.instant,
                     ttl = it.ttl?.seconds,
                     photo = it.photo,
+                    protected = it.protected,
                 )
             },
+        secureTextReady =
+            secureTextReady
+                .filterValues { it }
+                .keys
+                .map(::UserId)
+                .toSet(),
         updatedAt = updatedAt?.instant,
         lastRead = lastRead.toInstantMap(),
         typing = typing.toInstantMap(),
@@ -95,13 +102,16 @@ internal fun MessageDto.toMessage(
     ttl = ttl?.seconds,
     attachment = attachment?.toAttachment(),
     attachmentExpired = attachment?.expired == true,
+    protected = ciphertext != null,
+    protectedUnavailable = ciphertext != null,
+    reactions = reactions,
 )
 
 internal fun ReplyTo.toDto() = ReplyToDto(id = id.value, senderId = senderId.value, preview = preview, photo = photo)
 
 /** Вложение незнакомого типа (из будущей версии) или без файлов не показываем: сообщение остаётся текстом. */
 internal fun AttachmentDto.toAttachment(): Attachment? =
-    if (type !in listOf(PHOTO_TYPE, "voice", "video") || key.isEmpty() || thumbKey.isEmpty()) {
+    if (type !in listOf(PHOTO_TYPE, "voice", "video", "video_square") || key.isEmpty() || thumbKey.isEmpty()) {
         null
     } else {
         Attachment(

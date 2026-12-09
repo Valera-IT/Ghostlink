@@ -18,8 +18,10 @@ import kotlinx.serialization.Serializable
 
 object Collections {
     const val USERS = "users"
+    const val PRESENCE = "presence"
     const val AVATARS = "avatars"
     const val DEVICES = "devices"
+    const val DEVICE_SESSIONS = "deviceSessions"
     const val CHAT_PREFS = "chatPrefs"
     const val CHATS = "chats"
     const val MESSAGES = "messages"
@@ -39,9 +41,22 @@ class UserDto(
 @Serializable
 class ProfileWrite(
     val name: String,
+)
+
+@Serializable
+class PresenceWrite(
     val online: Boolean,
     val lastSeen: BaseTimestamp,
 )
+
+@Serializable
+class PresenceDto(
+    val online: Boolean = false,
+    val lastSeen: Timestamp? = null,
+)
+
+@Serializable
+class PresenceGrant
 
 @Serializable
 class DeviceDto(
@@ -67,6 +82,7 @@ class LastMessageDto(
     val sentAt: Timestamp? = null,
     val ttl: Long? = null,
     val photo: Boolean = false,
+    val protected: Boolean = false,
 )
 
 // Поле на каждое поле документа, поэтому параметров много.
@@ -74,6 +90,7 @@ class LastMessageDto(
 @Serializable
 class ChatDto(
     val members: List<String> = emptyList(),
+    val secureTextReady: Map<String, Boolean> = emptyMap(),
     val lastMessage: LastMessageDto? = null,
     val updatedAt: Timestamp? = null,
     val lastRead: Map<String, Timestamp> = emptyMap(),
@@ -140,6 +157,8 @@ class MessageDto(
     val deletedAt: Timestamp? = null,
     val ttl: Long? = null,
     val attachment: AttachmentDto? = null,
+    val ciphertext: String? = null,
+    val reactions: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -154,6 +173,7 @@ class MessageWrite(
     val replyTo: ReplyToDto? = null,
     val ttl: Long? = null,
     val attachment: AttachmentDto? = null,
+    val ciphertext: String? = null,
 )
 
 @Serializable

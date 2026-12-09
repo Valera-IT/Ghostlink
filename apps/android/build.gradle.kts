@@ -21,7 +21,7 @@ android {
     defaultConfig {
         applicationId = "io.github.valerait.ghostlink"
         versionCode = 1
-        versionName = "0.7.0" // x-release-please-version
+        versionName = "0.7.2" // x-release-please-version
     }
 
     flavorDimensions += "env"
@@ -154,6 +154,7 @@ dependencies {
 
     testImplementation(project(":core:testing"))
     testImplementation(libs.junit)
+    testImplementation(libs.gitlive.firebase.firestore)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.koin.test)
     testImplementation(libs.koin.test.junit4)
