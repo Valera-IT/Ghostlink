@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.7.2](https://github.com/Valera-IT/Ghostlink/compare/ghostlink-v0.7.0...ghostlink-v0.7.2) (2026-12-09)
+
+
+### Новое
+
+* обновить сообщения и защиту для 0.7.2 ([#87](https://github.com/Valera-IT/Ghostlink/issues/87)) ([f697fbd](https://github.com/Valera-IT/Ghostlink/commit/f697fbdd7a8f41793725bf5ff69705f411620c3c))
+
+
+### Исправления
+
+* **android:** suppress optional provider warnings ([#89](https://github.com/Valera-IT/Ghostlink/issues/89)) ([d2f5fba](https://github.com/Valera-IT/Ghostlink/commit/d2f5fbaeea87a1ae72c02884b7b1e1d83637cb1e))
+* set next release to 0.7.2 ([#90](https://github.com/Valera-IT/Ghostlink/issues/90)) ([a2efec9](https://github.com/Valera-IT/Ghostlink/commit/a2efec9477eb5d99c53484c87f9ef191f4541537))
+
 ## [0.7.0](https://github.com/Valera-IT/Ghostlink/compare/ghostlink-v0.6.1...ghostlink-v0.7.0) (2026-11-30)
 
 
