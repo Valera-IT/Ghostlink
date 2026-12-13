@@ -104,7 +104,8 @@ service cloud.firestore {
             && (!('ttl' in m) || request.time < m.sentAt + duration.value(m.ttl, 's'))
             && ('ciphertext' in m || m.get('text', '').trim() in
               ['🍆', '🍆️', '❤', '❤️', '😂', '😂️', '🔥', '🔥️', '🎉', '🎉️',
-               '🤣', '🤣️', '👍', '👍️', '😭', '😭️', '🙏', '🙏️', '😘', '😘️']);
+               '🤣', '🤣️', '👍', '👍️', '😭', '😭️', '🙏', '🙏️', '😘', '😘️',
+               '🌶', '🌶️', '🍑', '🍑️']);
         }
         allow read, delete: if signedIn() && request.auth.uid == uid;
         allow create: if signedIn() && request.auth.uid != uid

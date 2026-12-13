@@ -153,7 +153,7 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Suppress("CyclomaticComplexMethod") // The screen coordinates independent chat interactions.
+@Suppress("CyclomaticComplexMethod", "ComplexCondition", "LoopWithTooManyJumpStatements") // Coordinates chat interactions.
 @Composable
 fun ChatScreen(
     onBack: () -> Unit,

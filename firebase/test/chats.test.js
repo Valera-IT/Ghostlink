@@ -340,6 +340,16 @@ describe('исчезающие сообщения', () => {
 
 
 describe('interactive emoji inbox', () => {
+  test('pepper and peach interactions are allowed for standalone emoji', async () => {
+    await seedChat();
+    for (const [id, emoji] of Object.entries({ pepper: '🌶', pepperEmoji: '🌶️', peach: '🍑', peachEmoji: '🍑️' })) {
+      await assertSucceeds(setDoc(doc(account('alice'), `chats/${CHAT}/messages/${id}`), message('alice', emoji)));
+      await assertSucceeds(setDoc(doc(account('alice'), `users/bob/emojiInteractions/${id}`), {
+        chatId: CHAT, messageId: id, senderId: 'alice', createdAt: serverTimestamp(),
+      }));
+    }
+  });
+
   test('only participants enqueue valid message events and only recipient reads or deletes', async () => {
     await seedChat();
     await assertSucceeds(setDoc(doc(account('alice'), `chats/${CHAT}/messages/emoji`), message('alice', '❤️')));

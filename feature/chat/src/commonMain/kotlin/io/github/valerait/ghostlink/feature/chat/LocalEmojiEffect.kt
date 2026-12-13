@@ -29,6 +29,7 @@ import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.time.Instant
 
+@Suppress("MagicNumber") // Each value is the duration of a distinct animation in milliseconds.
 internal enum class LocalEmojiEffect(
     val glyph: String,
     val durationMillis: Int,
@@ -66,7 +67,7 @@ internal class EmojiBurst(
 }
 
 @Composable
-@Suppress("MagicNumber")
+@Suppress("MagicNumber", "ReturnCount")
 internal fun AnimatedEmoji(
     effect: LocalEmojiEffect,
     burst: EmojiBurst?,
