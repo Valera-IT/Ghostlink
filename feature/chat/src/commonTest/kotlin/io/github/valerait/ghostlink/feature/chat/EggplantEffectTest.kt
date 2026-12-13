@@ -8,6 +8,7 @@ import io.github.valerait.ghostlink.core.model.UserId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
@@ -44,9 +45,25 @@ class EggplantEffectTest {
     }
 
     @Test
+    fun aRemoteTapPlaysDuringTheCurrentVisitOnly() {
+        val me = UserId("me")
+        val other = UserId("other")
+        val opened = Instant.fromEpochSeconds(100)
+        val tap = Instant.fromEpochSeconds(101)
+        val now = Instant.fromEpochSeconds(102)
+        val emoji =
+            Message(MessageId("emoji"), me, "🍆", opened, eggplantTaps = mapOf(me to now, other to tap))
+
+        assertEquals(tap, sequenceOf(emoji).latestRemoteEggplantTap(me, opened, now))
+        assertNull(sequenceOf(emoji).latestRemoteEggplantTap(me, tap, now))
+        assertNull(sequenceOf(emoji).latestRemoteEggplantTap(me, opened, Instant.fromEpochSeconds(120)))
+        assertNull(sequenceOf(emoji.copy(text = "Ужин 🍆")).latestRemoteEggplantTap(me, opened, now))
+    }
+
+    @Test
     fun threeQuickTapsStartTheEffectAndMoreQuickTapsContinueIt() {
         val clock = TestTimeSource()
-        val taps = EggplantTapSequence(clock)
+        val taps = RapidTapSequence(clock, repeatWhileTapping = true)
 
         assertFalse(taps.registerTap())
         clock += 110.milliseconds

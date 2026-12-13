@@ -195,11 +195,35 @@ interface ChatRepository :
         attachment: Attachment? = null,
     )
 
-    fun setReaction(
+    /** Ждёт подтверждения реакции от сервера. Ошибка записи возвращается как [GhostlinkError]. */
+    suspend fun setReaction(
         chatId: ChatId,
         messageId: MessageId,
         userId: UserId,
         emoji: String?,
+    )
+
+    /** Each recipient has an independent durable inbox; an interaction is removed after it is shown. */
+    fun observeEmojiInteractions(
+        chatId: ChatId,
+        userId: UserId,
+    ): Flow<List<io.github.valerait.ghostlink.core.model.EmojiInteraction>> = kotlinx.coroutines.flow.flowOf(emptyList())
+
+    fun sendEmojiInteraction(
+        chatId: ChatId,
+        messageId: MessageId,
+        userId: UserId,
+    ) = Unit
+
+    suspend fun acknowledgeEmojiInteraction(
+        userId: UserId,
+        interactionId: String,
+    ) = Unit
+
+    fun sendEggplantTap(
+        chatId: ChatId,
+        messageId: MessageId,
+        userId: UserId,
     )
 
     /**

@@ -37,24 +37,42 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
-private const val EGGPLANT_WOBBLE_MILLIS = 1_500
+internal const val EMOJI_WOBBLE_MILLIS = 1_500
 private const val DROPS_PER_WAVE = 10
 
 @Composable
 internal fun EggplantEmoji(
     taps: Int,
     modifier: Modifier = Modifier,
+) = WobblingEmoji(
+    glyph = EGGPLANT,
+    trigger = taps.takeIf { it != 0 },
+    modifier = modifier,
+    direction = if (taps % 2 == 0) 1f else -1f,
+    drawArtwork = { drawEggplantArtwork() },
+)
+
+@Composable
+internal fun WobblingEmoji(
+    glyph: String,
+    trigger: Any?,
+    modifier: Modifier = Modifier,
+    direction: Float = -1f,
+    drawArtwork: DrawScope.() -> Unit,
 ) {
     val rotation = remember { Animatable(0f) }
     val zoom = remember { Animatable(1f) }
-    LaunchedEffect(taps) {
-        if (taps == 0) return@LaunchedEffect
-        val direction = if (taps % 2 == 0) 1f else -1f
+    LaunchedEffect(trigger) {
+        if (trigger == null) {
+            rotation.snapTo(0f)
+            zoom.snapTo(1f)
+            return@LaunchedEffect
+        }
         launch {
             zoom.animateTo(
                 1f,
                 keyframes {
-                    durationMillis = EGGPLANT_WOBBLE_MILLIS
+                    durationMillis = EMOJI_WOBBLE_MILLIS
                     (4f / 3f) at 90
                     (4f / 3f) at 200
                 },
@@ -63,7 +81,7 @@ internal fun EggplantEmoji(
         rotation.animateTo(
             0f,
             keyframes {
-                durationMillis = EGGPLANT_WOBBLE_MILLIS
+                durationMillis = EMOJI_WOBBLE_MILLIS
                 (direction * 15f) at 195
                 (direction * -12f) at 450
                 (direction * 7f) at 720
@@ -72,14 +90,14 @@ internal fun EggplantEmoji(
         )
     }
     Canvas(
-        modifier.size(152.dp).semantics { contentDescription = EGGPLANT }.graphicsLayer {
+        modifier.size(152.dp).semantics { contentDescription = glyph }.graphicsLayer {
             rotationZ = rotation.value
             scaleX = zoom.value
             scaleY = zoom.value
         },
     ) {
         scale(size.width / 152f, size.height / 152f, pivot = Offset.Zero) {
-            translate(17f, 17f) { drawEggplantArtwork() }
+            translate(17f, 17f, drawArtwork)
         }
     }
 }
@@ -90,21 +108,27 @@ internal class EggplantSplashState {
     private val activeWaves = mutableStateListOf<EggplantWave>()
     val waves: List<EggplantWave> get() = activeWaves
 
-    fun addWave(origin: Offset) {
+    fun addWave(origin: Offset? = null): Boolean {
         // Fast taps can keep the effect running without filling the screen with new drops on every tap.
-        if (lastWave?.elapsedNow()?.let { it < 350.milliseconds } == true) return
+        if (lastWave?.elapsedNow()?.let { it < 350.milliseconds } == true) return false
         lastWave = TimeSource.Monotonic.markNow()
         activeWaves.add(EggplantWave(nextWave++, origin))
+        return true
     }
 
     fun finishWave(wave: EggplantWave) {
         activeWaves.remove(wave)
     }
+
+    fun clear() {
+        activeWaves.clear()
+        lastWave = null
+    }
 }
 
 internal data class EggplantWave(
     val id: Int,
-    val origin: Offset,
+    val origin: Offset?,
 )
 
 @Composable
@@ -124,7 +148,7 @@ internal fun EggplantSplash(
                     state.finishWave(wave)
                 }
                 Canvas(Modifier.matchParentSize()) {
-                    val origin = wave.origin - overlayOrigin
+                    val origin = wave.origin?.minus(overlayOrigin) ?: Offset(center.x, 0f)
                     drops.forEach { drawSpreadDrop(it, origin, elapsed.value) }
                 }
             }

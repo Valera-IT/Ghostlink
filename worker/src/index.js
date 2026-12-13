@@ -10,7 +10,7 @@
 
 import { AuthError, verifyIdToken } from './auth.js';
 import { accessToken, deviceCustomToken, NotConfiguredError } from './google.js';
-import { push, pushCall } from './push.js';
+import { push, pushCall, pushReaction } from './push.js';
 import { presign } from './sigv4.js';
 
 /** Совпадают с ограничениями в приложении (MediaLimits) и в firestore.rules. */
@@ -75,7 +75,9 @@ async function route(request, env) {
     }
     return Response.json({ iceServers }, { headers: { 'cache-control': 'no-store' } });
   }
-  if (pathname === '/push') return pushMessage(request, env);
+  if (pathname === '/push' || pathname === '/push/reaction') {
+    return pushMessage(request, env, pathname === '/push/reaction' ? pushReaction : push);
+  }
   throw new HttpError(404, 'Not found');
 }
 
@@ -165,11 +167,11 @@ async function attachmentDeadlines(env, user, chatId, token, keys) {
   return deadlines;
 }
 
-async function pushMessage(request, env) {
+async function pushMessage(request, env, deliver) {
   // Членство проверяет само чтение сообщения токеном автора, отдельный запрос чата не нужен.
   const { user, chatId, body, token } = await authenticate(request, env);
   await limit(env.PUSH_LIMITER, user.uid);
-  return json(await push({ env, user, chatId, body, token, HttpError }));
+  return json(await deliver({ env, user, chatId, body, token, HttpError }));
 }
 
 /** Токен, тело запроса и членство в чате из него. */

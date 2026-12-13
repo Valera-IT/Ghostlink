@@ -204,7 +204,7 @@ open class FakeBackend(
         post(chatId, senderId, text, clock.now()) { it.copy(replyTo = replyTo, ttl = ttl, attachment = attachment) }
     }
 
-    override fun setReaction(
+    override suspend fun setReaction(
         chatId: ChatId,
         messageId: MessageId,
         userId: UserId,
@@ -220,6 +220,26 @@ open class FakeBackend(
                         } else {
                             val reactions = message.reactions - userId.value
                             message.copy(reactions = if (emoji == null) reactions else reactions + (userId.value to emoji))
+                        }
+                    }
+            )
+        }
+    }
+
+    override fun sendEggplantTap(
+        chatId: ChatId,
+        messageId: MessageId,
+        userId: UserId,
+    ) {
+        messages.update { all ->
+            val list = all[chatId] ?: return@update all
+            all + (
+                chatId to
+                    list.map { message ->
+                        if (message.id == messageId && !message.deleted) {
+                            message.copy(eggplantTaps = message.eggplantTaps + (userId to clock.now()))
+                        } else {
+                            message
                         }
                     }
             )
@@ -260,6 +280,7 @@ open class FakeBackend(
                                 it.copy(
                                     text = "",
                                     reactions = emptyMap(),
+                                    eggplantTaps = emptyMap(),
                                     replyTo = null,
                                     editedAt = null,
                                     attachment = null,

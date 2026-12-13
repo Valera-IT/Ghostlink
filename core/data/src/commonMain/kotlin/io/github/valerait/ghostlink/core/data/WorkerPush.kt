@@ -24,6 +24,12 @@ internal fun interface MessagePush {
         chatId: ChatId,
         messageId: MessageId,
     )
+
+    suspend fun reacted(
+        chatId: ChatId,
+        messageId: MessageId,
+        emoji: String,
+    ) = Unit
 }
 
 /**
@@ -37,20 +43,29 @@ internal class WorkerPush(
     private val idToken: suspend () -> String?,
     private val http: HttpClient,
 ) : MessagePush {
-    @Suppress("TooGenericExceptionCaught", "ReturnCount") // push — необязательная часть отправки, его ошибка не должна её ронять
     override suspend fun sent(
         chatId: ChatId,
         messageId: MessageId,
-    ) {
+    ) = request(chatId, messageId, emoji = null)
+
+    override suspend fun reacted(
+        chatId: ChatId,
+        messageId: MessageId,
+        emoji: String,
+    ) = request(chatId, messageId, emoji)
+
+    @Suppress("TooGenericExceptionCaught", "ReturnCount") // push — необязательная часть отправки, его ошибка не должна её ронять
+    private suspend fun request(chatId: ChatId, messageId: MessageId, emoji: String?) {
         val base = workerUrl?.trimEnd('/') ?: return
+        val endpoint = if (emoji == null) "$base/push" else "$base/push/reaction"
         repeat(MAX_ATTEMPTS) { attempt ->
             try {
                 val token = idToken() ?: return
                 val response =
-                    http.post("$base/push") {
+                    http.post(endpoint) {
                         header(HttpHeaders.Authorization, "Bearer $token")
                         contentType(ContentType.Application.Json)
-                        setBody(JSON.encodeToString(PushRequest(chatId.value, messageId.value)))
+                        setBody(JSON.encodeToString(PushRequest(chatId.value, messageId.value, emoji)))
                     }
                 if (response.status.isSuccess()) return
                 logWarning(TAG, "Push for $messageId: HTTP ${response.status.value} ${response.bodyAsText().take(ERROR_BODY_LIMIT)}")
@@ -71,6 +86,7 @@ internal class WorkerPush(
     private class PushRequest(
         val chatId: String,
         val messageId: String,
+        val reaction: String? = null,
     )
 
     private companion object {

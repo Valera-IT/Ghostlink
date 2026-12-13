@@ -2,6 +2,7 @@
 <resources>
     <string name="notification_channel_messages">Сообщения</string>
     <string name="notification_new_message">Новое сообщение</string>
+    <string name="notification_message_reaction">Реакция %1$s на ваше сообщение</string>
     <string name="notification_group_line">%1$s: %2$s</string>
     <string name="incoming_call">Входящий аудиозвонок</string>
 </resources>

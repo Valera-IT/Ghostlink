@@ -125,6 +125,34 @@ describe('chats/{a_b}/messages/{id}', () => {
     await assertFails(getDocs(collection(account('mallory'), `chats/${CHAT}/messages`)));
   });
 
+  test('время реакции может поставить только её автор и только по часам сервера', async () => {
+    await seedChat();
+    const path = `chats/${CHAT}/messages/m1`;
+    await assertSucceeds(setDoc(doc(account('alice'), path), message('alice')));
+    const bob = doc(account('bob'), path);
+    await assertFails(updateDoc(bob, { 'reactions.bob': '👍', 'reactionUpdates.bob': new Date(0) }));
+    await assertFails(updateDoc(bob, { 'reactions.bob': '👍', 'reactionUpdates.alice': serverTimestamp() }));
+    await assertSucceeds(updateDoc(bob, { 'reactions.bob': '👍', 'reactionUpdates.bob': serverTimestamp() }));
+    await assertSucceeds(updateDoc(bob, { 'reactions.bob': deleteField(), 'reactionUpdates.bob': deleteField() }));
+  });
+
+  test('только участник может запустить эффект отдельного баклажана от своего имени', async () => {
+    await seedChat();
+    const path = `chats/${CHAT}/messages/emoji`;
+    const alice = doc(account('alice'), path);
+    const bob = doc(account('bob'), path);
+    const tap = { 'eggplantTaps.bob': serverTimestamp() };
+    await assertSucceeds(setDoc(alice, { ...message('alice'), text: ' 🍆️ ' }));
+    await assertFails(updateDoc(bob, { 'eggplantTaps.alice': serverTimestamp() }));
+    await assertFails(updateDoc(bob, { 'eggplantTaps.bob': new Date(0) }));
+    await assertFails(updateDoc(doc(account('mallory'), path), { 'eggplantTaps.mallory': serverTimestamp() }));
+    await assertSucceeds(updateDoc(bob, tap));
+    await assertSucceeds(updateDoc(alice, { text: 'Ужин 🍆', editedAt: serverTimestamp() }));
+    await assertFails(updateDoc(bob, tap));
+    await assertSucceeds(updateDoc(alice, { text: deleteField(), editedAt: deleteField(), deletedAt: serverTimestamp() }));
+    await assertFails(updateDoc(bob, tap));
+  });
+
   test('нельзя писать от чужого имени', async () => {
     await seedChat();
     await assertFails(addDoc(collection(account('alice'), `chats/${CHAT}/messages`), message('bob')));
@@ -310,3 +338,56 @@ describe('исчезающие сообщения', () => {
   });
 });
 
+
+describe('interactive emoji inbox', () => {
+  test('only participants enqueue valid message events and only recipient reads or deletes', async () => {
+    await seedChat();
+    await assertSucceeds(setDoc(doc(account('alice'), `chats/${CHAT}/messages/emoji`), message('alice', '❤️')));
+    const alice = doc(account('alice'), 'users/bob/emojiInteractions/e1');
+    const bob = doc(account('bob'), 'users/bob/emojiInteractions/e1');
+    const event = { chatId: CHAT, messageId: 'emoji', senderId: 'alice', createdAt: serverTimestamp() };
+    await assertSucceeds(setDoc(alice, event));
+    await assertFails(getDoc(alice));
+    await assertSucceeds(getDoc(bob));
+    await assertFails(deleteDoc(alice));
+    await assertSucceeds(deleteDoc(bob));
+    await assertFails(setDoc(doc(account('mallory'), 'users/bob/emojiInteractions/e2'), { ...event, senderId: 'mallory' }));
+    await assertFails(setDoc(doc(account('alice'), 'users/alice/emojiInteractions/e3'), event));
+    await assertFails(setDoc(doc(account('alice'), 'users/bob/emojiInteractions/e4'), { ...event, messageId: 'missing' }));
+    await assertFails(setDoc(doc(account('alice'), 'users/bob/emojiInteractions/e5'), { ...event, senderId: 'bob' }));
+  });
+
+  test('text, attachments and deleted or expired messages cannot generate events', async () => {
+    await seedChat();
+    await seed(async (db) => {
+      for (const [id, data] of Object.entries({
+        text: { text: 'hello' },
+        deleted: { text: '🔥', deletedAt: Timestamp.now() },
+        expired: { text: '🔥', ttl: 1, sentAt: Timestamp.fromMillis(Date.now() - 10000) },
+        attachment: { text: '🔥', attachment: { type: 'photo' } },
+      })) await setDoc(doc(db, `chats/${CHAT}/messages/${id}`), { senderId: 'alice', sentAt: Timestamp.now(), ...data });
+    });
+    for (const id of ['text', 'deleted', 'expired', 'attachment']) {
+      await assertFails(setDoc(doc(account('alice'), `users/bob/emojiInteractions/${id}`), {
+        chatId: CHAT, messageId: id, senderId: 'alice', createdAt: serverTimestamp(),
+      }));
+    }
+  });
+});
+
+test('multiple emoji activations remain queued independently until recipient acknowledges them', async () => {
+  await seedChat();
+  await assertSucceeds(setDoc(doc(account('alice'), `chats/${CHAT}/messages/queue`), message('alice', '🤣')));
+  const inbox = 'users/bob/emojiInteractions';
+  for (const id of ['queued1', 'queued2', 'queued3']) {
+    await assertSucceeds(setDoc(doc(account('alice'), `${inbox}/${id}`), {
+      chatId: CHAT, messageId: 'queue', senderId: 'alice', createdAt: serverTimestamp(),
+    }));
+  }
+  const before = await assertSucceeds(getDocs(collection(account('bob'), inbox)));
+  const queued = before.docs.filter((entry) => entry.id.startsWith('queued'));
+  if (queued.length !== 3) throw new Error(`Expected three queued events, got ${queued.length}`);
+  await assertSucceeds(deleteDoc(doc(account('bob'), `${inbox}/queued1`)));
+  await assertSucceeds(getDoc(doc(account('bob'), `${inbox}/queued2`)));
+  await assertSucceeds(getDoc(doc(account('bob'), `${inbox}/queued3`)));
+});

@@ -23,6 +23,7 @@ object Collections {
     const val DEVICES = "devices"
     const val DEVICE_SESSIONS = "deviceSessions"
     const val CHAT_PREFS = "chatPrefs"
+    const val EMOJI_INTERACTIONS = "emojiInteractions"
     const val CHATS = "chats"
     const val MESSAGES = "messages"
     const val LINK_REQUESTS = "linkRequests"
@@ -159,6 +160,7 @@ class MessageDto(
     val attachment: AttachmentDto? = null,
     val ciphertext: String? = null,
     val reactions: Map<String, String> = emptyMap(),
+    val eggplantTaps: Map<String, Timestamp> = emptyMap(),
 )
 
 /**
@@ -201,4 +203,20 @@ class LinkRequestWrite(
     val platform: String,
     val createdAt: BaseTimestamp,
     val expiresAt: Timestamp,
+)
+
+@Serializable
+class EmojiInteractionDto(
+    val chatId: String = "",
+    val messageId: String = "",
+    val senderId: String = "",
+    val createdAt: Timestamp? = null,
+)
+
+@Serializable
+class EmojiInteractionWrite(
+    val chatId: String,
+    val messageId: String,
+    val senderId: String,
+    val createdAt: BaseTimestamp,
 )

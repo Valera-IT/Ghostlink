@@ -8,6 +8,12 @@ The Cloudflare Worker is in `worker/src`, with Node tests in `worker/test`. Fire
 
 ## Build, Test, and Development Commands
 
+For builds delivered to the user or installed on their devices, use the primary Firebase project `ghostlink-7ffc8` by default, unless the user explicitly requests another environment. On Android, use the `prod` flavor; on iOS, use a configuration that includes the primary `GoogleService-Info.plist` (normally `Release`). Verify the Firebase project ID in the built artifact before delivery or installation. Do not silently substitute the `dev` or `demo` backend. Tests and emulator builds may use their appropriate isolated configuration.
+
+For builds delivered to the user or installed on their devices, default to the smaller, non-debuggable release build on both platforms: Android `prodRelease` and iOS `Release`. Build or install a debug version only when the user explicitly requests one. Verify the resulting build configuration before delivery or installation. Test and emulator builds may still use debug configurations when appropriate.
+
+When using emulators or simulators, keep their windows visible so the user can see what is happening. Do not run them headless or hide their windows unless the user explicitly requests it.
+
 - `./gradlew :apps:android:assembleDemoDebug` builds the Android demo without Firebase credentials.
 - `./gradlew testDemoDebugUnitTest jvmTest` runs Android unit tests and shared JVM tests.
 - `./gradlew spotlessCheck detekt` checks formatting and static analysis; use `spotlessApply` to format.

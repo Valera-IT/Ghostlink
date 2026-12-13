@@ -89,6 +89,35 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['name', 'avatarVersion'])
         && (!('avatarVersion' in request.resource.data) || validAvatarVersion(request.resource.data.avatarVersion));
 
+      // One durable notification per recipient. Only chat participants can enqueue it;
+      // only the recipient can read or acknowledge it. No message text is exposed.
+      match /emojiInteractions/{eventId} {
+        function chat() {
+          return get(/databases/$(database)/documents/chats/$(request.resource.data.chatId)).data;
+        }
+        function message() {
+          return get(/databases/$(database)/documents/chats/$(request.resource.data.chatId)/messages/$(request.resource.data.messageId)).data;
+        }
+        function validMessage() {
+          let m = message();
+          return !('deletedAt' in m) && !('attachment' in m)
+            && (!('ttl' in m) || request.time < m.sentAt + duration.value(m.ttl, 's'))
+            && ('ciphertext' in m || m.get('text', '').trim() in
+              ['🍆', '🍆️', '❤', '❤️', '😂', '😂️', '🔥', '🔥️', '🎉', '🎉️',
+               '🤣', '🤣️', '👍', '👍️', '😭', '😭️', '🙏', '🙏️', '😘', '😘️']);
+        }
+        allow read, delete: if signedIn() && request.auth.uid == uid;
+        allow create: if signedIn() && request.auth.uid != uid
+          && request.resource.data.keys().hasOnly(['chatId', 'messageId', 'senderId', 'createdAt'])
+          && request.resource.data.keys().hasAll(['chatId', 'messageId', 'senderId', 'createdAt'])
+          && shortString(request.resource.data.chatId, 150)
+          && shortString(request.resource.data.messageId, 150)
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && request.auth.uid in chat().members && uid in chat().members
+          && validMessage();
+      }
+
       // Только доверенный сервер создаёт сессии. Отозванная сессия не может восстановить свою запись.
       match /deviceSessions/{deviceId} {
         allow delete: if signedIn() && request.auth.uid == uid;
@@ -454,22 +483,49 @@ service cloud.firestore {
         // Удаление у обоих участников: от сообщения остаются автор, время и отметка deletedAt,
         // чтобы в чате было видно «Сообщение удалено». Фото пропадает из сообщения вместе с текстом.
         function isSoftDelete() {
-          return request.resource.data.keys().hasOnly(['senderId', 'sentAt', 'deletedAt', 'ttl'])
+          return request.resource.data.keys().hasOnly(['senderId', 'sentAt', 'deletedAt', 'ttl', 'eggplantTaps', 'reactionUpdates'])
             && request.resource.data.senderId == resource.data.senderId
             && request.resource.data.sentAt == resource.data.sentAt
             && request.resource.data.get('ttl', null) == resource.data.get('ttl', null)
+            && (!('eggplantTaps' in request.resource.data) || request.resource.data.eggplantTaps == resource.data.eggplantTaps)
+            && (!('reactionUpdates' in request.resource.data) || request.resource.data.reactionUpdates == resource.data.reactionUpdates)
             && request.resource.data.deletedAt == request.time;
         }
 
-        function isReaction() {
-          let after = request.resource.data.reactions;
+        function ownMapUpdate(field, after) {
+          return after is map
+            && after.diff(resource.data.get(field, {})).affectedKeys().hasOnly([request.auth.uid]);
+        }
+
+        function validReactionTime(reactions, changed) {
+          let times = request.resource.data.get('reactionUpdates', {});
           let uid = request.auth.uid;
-          return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
-            && after is map && after.diff(resource.data.get('reactions', {})).affectedKeys().hasOnly([uid])
+          return !changed.hasAny(['reactionUpdates'])
+            || (ownMapUpdate('reactionUpdates', times)
+              && (uid in reactions ? times.get(uid, null) == request.time : !(uid in times)));
+        }
+
+        function isReaction() {
+          let after = request.resource.data.get('reactions', null);
+          let uid = request.auth.uid;
+          let changed = request.resource.data.diff(resource.data).affectedKeys();
+          return changed.hasOnly(['reactions', 'reactionUpdates'])
+            && ownMapUpdate('reactions', after)
+            && validReactionTime(after, changed)
             && (!(uid in after) || after[uid] in ['👍', '❤️', '😂', '🔥', '🥰', '😢', '😮', '👏', '😁', '🙏']);
         }
 
-        allow update: if signedIn() && isMember() && !('deletedAt' in resource.data) && isReaction();
+        function isEggplantTap() {
+          let taps = request.resource.data.get('eggplantTaps', null);
+          return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['eggplantTaps'])
+            && ownMapUpdate('eggplantTaps', taps)
+            && taps.get(request.auth.uid, null) == request.time
+            && !isExpired()
+            && !('attachment' in resource.data)
+            && ('ciphertext' in resource.data || resource.data.get('text', '').trim() in ['🍆', '🍆️']);
+        }
+
+        allow update: if signedIn() && isMember() && !('deletedAt' in resource.data) && (isReaction() || isEggplantTap());
 
         // Удалённое сообщение больше не меняется.
         allow update: if signedIn()

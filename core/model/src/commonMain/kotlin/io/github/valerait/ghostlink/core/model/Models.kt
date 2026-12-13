@@ -218,6 +218,7 @@ data class Message(
     val protected: Boolean = false,
     val protectedUnavailable: Boolean = false,
     val reactions: Map<String, String> = emptyMap(),
+    val eggplantTaps: Map<UserId, Instant> = emptyMap(),
 ) {
     val deleted: Boolean get() = deletedAt != null
 
@@ -322,3 +323,11 @@ data class ReplyTo(
         }
     }
 }
+
+/** A single interactive emoji activation waiting for a participant to view it. */
+data class EmojiInteraction(
+    val id: String,
+    val messageId: MessageId,
+    val senderId: UserId,
+    val createdAt: Instant?,
+)

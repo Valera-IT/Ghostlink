@@ -1,5 +1,6 @@
 package io.github.valerait.ghostlink.core.data
 
+import dev.gitlive.firebase.firestore.DocumentSnapshot
 import dev.gitlive.firebase.firestore.FirebaseFirestore
 import dev.gitlive.firebase.firestore.Source
 import io.github.valerait.ghostlink.core.crypto.HistoryRecovery
@@ -11,8 +12,10 @@ import io.github.valerait.ghostlink.core.domain.repository.PeerVerificationStatu
 import io.github.valerait.ghostlink.core.model.ChatId
 import io.github.valerait.ghostlink.core.model.UserId
 import io.github.valerait.ghostlink.core.platform.SecureStore
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -120,20 +123,43 @@ internal class FirebaseHistoryKeys(
     ): ProtectedChatText? =
         writes.withLock {
             firebaseCall {
-                val local = readLocal(owner) ?: return@firebaseCall null
-                val pin = secureStore.read(pinKey(owner, peer))?.decodeToString() ?: return@firebaseCall null
-                val published = identity(peer).get(Source.SERVER)
-                if (!published.exists) return@firebaseCall null
-                val peerKey = published.data<PublicIdentity>()
-                if (peerKey.version != 1) return@firebaseCall null
-                val publicKey = base64.decode(peerKey.publicKey)
-                if (PeerSafetyCode.compute(owner, base64.decode(local.publicKey), peer, publicKey) != pin) return@firebaseCall null
-                val code = checkNotNull(HistoryRecoveryCode.parse(local.code))
-                val localIdentity = HistoryRecovery.open(owner, base64.decode(local.envelope), code)
-                check(base64.encode(localIdentity.publicKey) == local.publicKey) { "Local history identity changed" }
-                ProtectedChatText(localIdentity, publicKey, owner, peer, chatId)
+                verifiedCipher(owner, peer, chatId) { identity(peer).get(Source.SERVER) }
             }
         }
+
+    // При чтении подходит и кэшированный публичный ключ: код безопасности сверяется с локальным пином.
+    internal fun observeProtectedText(
+        owner: UserId,
+        peer: UserId,
+        chatId: ChatId,
+    ): Flow<ProtectedChatText?> =
+        identity(peer)
+            .snapshots
+            .retryChatListener("history identity of $peer")
+            .combine(changes) { published, _ ->
+                runCatching { verifiedCipher(owner, peer, chatId) { published } }.getOrNull()
+            }
+
+    @Suppress("ReturnCount")
+    private suspend fun verifiedCipher(
+        owner: UserId,
+        peer: UserId,
+        chatId: ChatId,
+        publishedIdentity: suspend () -> DocumentSnapshot,
+    ): ProtectedChatText? {
+        val local = readLocal(owner) ?: return null
+        val pin = secureStore.read(pinKey(owner, peer))?.decodeToString() ?: return null
+        val published = publishedIdentity()
+        if (!published.exists) return null
+        val peerKey = published.data<PublicIdentity>()
+        if (peerKey.version != 1) return null
+        val publicKey = base64.decode(peerKey.publicKey)
+        if (PeerSafetyCode.compute(owner, base64.decode(local.publicKey), peer, publicKey) != pin) return null
+        val code = checkNotNull(HistoryRecoveryCode.parse(local.code))
+        val localIdentity = HistoryRecovery.open(owner, base64.decode(local.envelope), code)
+        check(base64.encode(localIdentity.publicKey) == local.publicKey) { "Local history identity changed" }
+        return ProtectedChatText(localIdentity, publicKey, owner, peer, chatId)
+    }
 
     @Suppress("ReturnCount")
     private suspend fun inspectPeer(

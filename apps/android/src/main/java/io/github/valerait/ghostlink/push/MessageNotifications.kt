@@ -15,8 +15,7 @@ import io.github.valerait.ghostlink.core.model.ChatId
 import io.github.valerait.ghostlink.core.platform.DeepLinks
 
 /**
- * Уведомление о новом сообщении из data-сообщения Worker (worker/src/push.js): одно на чат, новое сообщение
- * заменяет предыдущее, нажатие открывает чат через ghostlink://chat/<id>.
+ * Уведомления Worker по чату. Нажатие открывает чат через ghostlink://chat/<id>.
  */
 class MessageNotifications(
     private val context: Context,
@@ -28,12 +27,19 @@ class MessageNotifications(
         val chatId = data["chatId"]?.let(::ChatId) ?: return
         if (!canNotify()) return
         val isCall = data["kind"] == "call"
+        val isReaction = data["kind"] == "reaction"
         val remaining = (data["expires"]?.toLongOrNull() ?: 0L) - System.currentTimeMillis()
         if (isCall && remaining <= 0) return
         ensureChannel()
         val sender = data["senderName"].orEmpty()
         val chatName = data["chatName"].orEmpty()
-        val text = context.getString(R.string.notification_new_message)
+        val text =
+            if (isReaction) {
+                val reaction = data["reaction"]?.takeIf { it.isNotBlank() } ?: return
+                context.getString(R.string.notification_message_reaction, reaction)
+            } else {
+                context.getString(R.string.notification_new_message)
+            }
         val notification =
             NotificationCompat
                 .Builder(context, CHANNEL_ID)
@@ -57,11 +63,18 @@ class MessageNotifications(
                 .setContentIntent(openChat(chatId))
                 .build()
         @Suppress("MissingPermission") // проверено в canNotify(): areNotificationsEnabled учитывает и разрешение
-        manager.notify(if (isCall) data["callId"] else chatId.value, NOTIFICATION_ID, notification)
+        manager.notify(
+            if (isCall) data["callId"] else chatId.value,
+            if (isReaction) REACTION_ID else NOTIFICATION_ID,
+            notification,
+        )
     }
 
     /** Чат открыт: его уведомление уже не нужно. */
-    fun cancel(chatId: ChatId) = manager.cancel(chatId.value, NOTIFICATION_ID)
+    fun cancel(chatId: ChatId) {
+        manager.cancel(chatId.value, NOTIFICATION_ID)
+        manager.cancel(chatId.value, REACTION_ID)
+    }
 
     // До Android 13 разрешения нет, но пользователь мог выключить уведомления в настройках.
     private fun canNotify() = manager.areNotificationsEnabled()
@@ -86,9 +99,13 @@ class MessageNotifications(
         )
     }
 
-    private companion object {
-        const val CHANNEL_ID = "messages"
-        const val GROUP = "messages"
-        const val NOTIFICATION_ID = 1
+    companion object {
+        @Volatile
+        internal var openChatId: String? = null
+
+        private const val CHANNEL_ID = "messages"
+        private const val GROUP = "messages"
+        private const val NOTIFICATION_ID = 1
+        private const val REACTION_ID = 2
     }
 }
