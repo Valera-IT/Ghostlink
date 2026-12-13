@@ -67,6 +67,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,6 +82,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -90,6 +92,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -119,6 +122,7 @@ import io.github.valerait.ghostlink.core.ui.resources.chat_edit_cancel
 import io.github.valerait.ghostlink.core.ui.resources.chat_edited
 import io.github.valerait.ghostlink.core.ui.resources.chat_editing
 import io.github.valerait.ghostlink.core.ui.resources.chat_eggplant_play
+import io.github.valerait.ghostlink.core.ui.resources.chat_emoji_play
 import io.github.valerait.ghostlink.core.ui.resources.chat_empty
 import io.github.valerait.ghostlink.core.ui.resources.chat_input_hint
 import io.github.valerait.ghostlink.core.ui.resources.chat_load_older
@@ -129,21 +133,27 @@ import io.github.valerait.ghostlink.core.ui.resources.chat_photo_not_sent
 import io.github.valerait.ghostlink.core.ui.resources.chat_photo_open
 import io.github.valerait.ghostlink.core.ui.resources.chat_photo_remove
 import io.github.valerait.ghostlink.core.ui.resources.chat_photo_retry
+import io.github.valerait.ghostlink.core.ui.resources.chat_reaction_failed
 import io.github.valerait.ghostlink.core.ui.resources.chat_record_failed
 import io.github.valerait.ghostlink.core.ui.resources.chat_reply_cancel
 import io.github.valerait.ghostlink.core.ui.resources.chat_reply_original_unavailable
 import io.github.valerait.ghostlink.core.ui.resources.chat_reply_you
+import io.github.valerait.ghostlink.core.ui.resources.chat_waiting_for_history
 import io.github.valerait.ghostlink.core.ui.resources.status_read
 import io.github.valerait.ghostlink.core.ui.resources.status_read_all
 import io.github.valerait.ghostlink.core.ui.resources.status_sending
 import io.github.valerait.ghostlink.core.ui.resources.status_sent
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
+import kotlin.time.Clock
+import kotlin.time.Instant
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Suppress("CyclomaticComplexMethod") // The screen coordinates independent chat interactions.
+@Suppress("CyclomaticComplexMethod", "ComplexCondition", "LoopWithTooManyJumpStatements") // Coordinates chat interactions.
 @Composable
 fun ChatScreen(
     onBack: () -> Unit,
@@ -156,10 +166,31 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    val reactionFailed = stringResource(Res.string.chat_reaction_failed)
+    LaunchedEffect(viewModel, reactionFailed) {
+        viewModel.reactionErrors.collect { snackbar.showSnackbar(reactionFailed) }
+    }
     var highlightedId by remember { mutableStateOf<MessageId?>(null) }
     var confirmDeleteId by rememberSaveable { mutableStateOf<String?>(null) }
     var viewing by remember { mutableStateOf<Attachment?>(null) }
     val eggplantSplash = remember(state.chatId) { EggplantSplashState() }
+    val emojiInteractions by viewModel.emojiInteractions.collectAsStateWithLifecycle()
+    var chatVisible by remember(state.chatId) { mutableStateOf(false) }
+    var listOrigin by remember(state.chatId) { mutableStateOf(Offset.Zero) }
+    var listWidth by remember(state.chatId) { mutableIntStateOf(0) }
+    var lastEggplantTap by remember(state.chatId) { mutableStateOf<Instant?>(null) }
+    var emojiBurst by remember(state.chatId) { mutableStateOf<EmojiBurst?>(null) }
+    val requestedEmojiBurst = emojiBurst
+    val activeEmojiBurst =
+        requestedEmojiBurst?.takeIf { burst ->
+            state.rows.any { row ->
+                row is ChatRow.Msg && row.item.message.id == burst.messageId && row.item.message.localEmojiEffect(now) == burst.effect
+            }
+        }
+    LaunchedEffect(requestedEmojiBurst, activeEmojiBurst) {
+        activeEmojiBurst?.play()
+        if (emojiBurst === requestedEmojiBurst) emojiBurst = null
+    }
     val recordingFailed = stringResource(io.github.valerait.ghostlink.core.ui.resources.Res.string.chat_record_failed)
     val photoFailed = stringResource(Res.string.chat_photo_failed)
     val pickPhoto =
@@ -206,9 +237,89 @@ fun ChatScreen(
             }
         }
 
-    LifecycleResumeEffect(Unit) {
+    LifecycleResumeEffect(state.chatId) {
+        chatVisible = true
+        lastEggplantTap = Clock.System.now()
         viewModel.onAction(ChatAction.VisibilityChanged(true))
-        onPauseOrDispose { viewModel.onAction(ChatAction.VisibilityChanged(false)) }
+        onPauseOrDispose {
+            chatVisible = false
+            lastEggplantTap = null
+            eggplantSplash.clear()
+            emojiBurst = null
+            viewModel.onAction(ChatAction.VisibilityChanged(false))
+        }
+    }
+
+    LaunchedEffect(state.rows, lastEggplantTap) {
+        val after = lastEggplantTap ?: return@LaunchedEffect
+        val tap =
+            state.rows
+                .asSequence()
+                .filterIsInstance<ChatRow.Msg>()
+                .map { it.item.message }
+                .latestRemoteEggplantTap(viewModel.me, after, Clock.System.now())
+        if (tap != null) {
+            lastEggplantTap = tap
+            eggplantSplash.addWave()
+        }
+    }
+
+    // Acknowledge only after playback. Leaving the chat cancels playback and leaves the event in the inbox.
+    LaunchedEffect(state.chatId, chatVisible) {
+        if (!chatVisible) return@LaunchedEffect
+        var previousEventTime: Instant? = null
+        var previousPlaybackStart: kotlin.time.TimeMark? = null
+        while (true) {
+            val event = snapshotFlow { emojiInteractions.firstOrNull() }.filterNotNull().first()
+            snapshotFlow { state.loading }.first { !it }
+            var index = state.rows.indexOfFirst { it.key == event.messageId.value }
+            while (index < 0 && state.canLoadOlder) {
+                val previousSize = state.rows.size
+                viewModel.loadOlderMessages()
+                snapshotFlow { state.rows.size to state.canLoadOlder }.first { it.first > previousSize || !it.second }
+                index = state.rows.indexOfFirst { it.key == event.messageId.value }
+            }
+            val message = (state.rows.getOrNull(index) as? ChatRow.Msg)?.item?.message
+            if (message?.protectedUnavailable == true) {
+                snapshotFlow {
+                    (state.rows.firstOrNull { it.key == event.messageId.value } as? ChatRow.Msg)?.item?.message?.protectedUnavailable
+                }.first { it != true }
+                continue
+            }
+            val effect = message?.localEmojiEffect(Clock.System.now())
+            if (message != null && (effect != null || message.isStandaloneEggplant()) && !message.isExpired(Clock.System.now())) {
+                previousPlaybackStart?.let { start ->
+                    delay(emojiReplayDelay(previousEventTime, event.createdAt, start.elapsedNow()))
+                }
+                listState.scrollToItem(index)
+                val item =
+                    snapshotFlow { listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == event.messageId.value } }
+                        .filterNotNull()
+                        .first()
+                val x = if ((state.rows[index] as ChatRow.Msg).item.mine) listWidth * 0.8f else listWidth * 0.2f
+                val origin = listOrigin + Offset(x, item.offset + item.size / 2f)
+                val playbackStart =
+                    kotlin.time.TimeSource.Monotonic
+                        .markNow()
+                if (effect == null) {
+                    eggplantSplash.addWave(origin)
+                    delay(1_500)
+                } else {
+                    val burst = EmojiBurst(event.messageId, effect, origin)
+                    emojiBurst = burst
+                    snapshotFlow { burst.completed || emojiBurst !== burst }.first { it }
+                    if (!burst.completed) continue
+                }
+                previousEventTime = event.createdAt
+                previousPlaybackStart = playbackStart
+            }
+            try {
+                viewModel.acknowledgeEmojiInteraction(event.id)
+                snapshotFlow { emojiInteractions.none { it.id == event.id } }.first { it }
+            } catch (_: io.github.valerait.ghostlink.core.model.GhostlinkError) {
+                delay(2_000)
+            }
+        }
     }
 
     // Новое сообщение — показываем конец чата независимо от текущей позиции.
@@ -271,7 +382,22 @@ fun ChatScreen(
         if (state.rows.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 if (state.loading) {
-                    CircularProgressIndicator()
+                    var waitingForHistory by remember(viewModel) { mutableStateOf(false) }
+                    LaunchedEffect(viewModel) {
+                        delay(5_000)
+                        waitingForHistory = true
+                    }
+                    if (waitingForHistory) {
+                        Text(
+                            text = stringResource(Res.string.chat_waiting_for_history),
+                            modifier = Modifier.padding(horizontal = 24.dp),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    } else {
+                        CircularProgressIndicator()
+                    }
                 } else {
                     Text(
                         text = stringResource(Res.string.chat_empty),
@@ -285,7 +411,15 @@ fun ChatScreen(
             state = listState,
             reverseLayout = true,
             contentPadding = PaddingValues(vertical = 8.dp),
-            modifier = Modifier.fillMaxSize().padding(padding).nestedScroll(hideKeyboardOnDrag),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .nestedScroll(hideKeyboardOnDrag)
+                    .onGloballyPositioned {
+                        listOrigin = it.positionInRoot()
+                        listWidth = it.size.width
+                    },
         ) {
             items(state.rows, key = { it.key }) { row ->
                 when (row) {
@@ -295,6 +429,7 @@ fun ChatScreen(
 
                     is ChatRow.Msg -> {
                         val message = row.item.message
+                        val emojiEffect = message.localEmojiEffect(now)
                         MessageBubble(
                             item = row.item,
                             chatId = state.chatId,
@@ -303,7 +438,17 @@ fun ChatScreen(
                             onOpenPhoto = { viewing = it },
                             quoteAuthor = if (row.item.replyToMine) you else nameOf(message.replyTo?.senderId),
                             onQuoteClick = showOriginal,
-                            onEggplantTap = eggplantSplash::addWave,
+                            onEggplantTap = { origin ->
+                                if (eggplantSplash.addWave(origin)) viewModel.sendEmojiInteraction(message)
+                            },
+                            emojiEffect = emojiEffect,
+                            emojiBurst = activeEmojiBurst?.takeIf { it.messageId == message.id },
+                            onEmojiTap = { origin ->
+                                if (emojiEffect != null && message.localEmojiEffect(Clock.System.now()) == emojiEffect) {
+                                    emojiBurst = EmojiBurst(message.id, emojiEffect, origin)
+                                    viewModel.sendEmojiInteraction(message)
+                                }
+                            },
                             actions =
                                 MessageActions(
                                     onReact = { emoji ->
@@ -337,6 +482,7 @@ fun ChatScreen(
             }
         }
         EggplantSplash(eggplantSplash, Modifier.fillMaxSize().padding(padding))
+        activeEmojiBurst?.let { EmojiBurstOverlay(it, Modifier.fillMaxSize().padding(padding)) }
     }
 
     viewing?.let { PhotoViewer(state.chatId, it, onClose = { viewing = null }) }
@@ -379,6 +525,9 @@ private fun MessageBubble(
     quoteAuthor: String,
     onQuoteClick: (MessageId) -> Unit,
     onEggplantTap: (Offset) -> Unit,
+    emojiEffect: LocalEmojiEffect?,
+    emojiBurst: EmojiBurst?,
+    onEmojiTap: (Offset) -> Unit,
     actions: MessageActions,
 ) {
     val mine = item.mine
@@ -387,9 +536,16 @@ private fun MessageBubble(
     val chatStyle = LocalChatStyle.current
     val haptics = LocalHapticFeedback.current
     val isEggplant = item.message.isStandaloneEggplant()
-    val rapidTaps = remember(isEggplant) { EggplantTapSequence() }
+    val interactiveEmoji = isEggplant || emojiEffect != null
+    val rapidTaps = remember(chatId, isEggplant, emojiEffect) { RapidTapSequence(repeatWhileTapping = isEggplant) }
     var eggplantTaps by remember(isEggplant) { mutableIntStateOf(0) }
-    var eggplantCoordinates by remember(isEggplant) { mutableStateOf<LayoutCoordinates?>(null) }
+    var emojiCoordinates by remember(chatId, isEggplant, emojiEffect) { mutableStateOf<LayoutCoordinates?>(null) }
+    val emojiClickLabel =
+        when {
+            isEggplant -> stringResource(Res.string.chat_eggplant_play)
+            emojiEffect != null -> stringResource(Res.string.chat_emoji_play)
+            else -> null
+        }
     var menuOpen by remember { mutableStateOf(false) }
     val highlight by animateColorAsState(
         targetValue = if (highlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent,
@@ -408,39 +564,42 @@ private fun MessageBubble(
             Surface(
                 color =
                     when {
-                        isEggplant -> Color.Transparent
+                        interactiveEmoji -> Color.Transparent
                         mine -> chatStyle.outgoing
                         else -> chatStyle.incoming
                     },
                 contentColor =
                     when {
-                        isEggplant -> MaterialTheme.colorScheme.onSurface
+                        interactiveEmoji -> MaterialTheme.colorScheme.onSurface
                         mine -> chatStyle.onOutgoing
                         else -> chatStyle.onIncoming
                     },
                 shape = if (mine) chatStyle.outgoingShape else chatStyle.incomingShape,
-                border = if (mine || isEggplant) null else BorderStroke(1.dp, chatStyle.incomingBorder),
+                border = if (mine || interactiveEmoji) null else BorderStroke(1.dp, chatStyle.incomingBorder),
                 modifier =
                     Modifier
                         .widthIn(max = 300.dp)
                         .clip(if (mine) chatStyle.outgoingShape else chatStyle.incomingShape)
                         .combinedClickable(
                             interactionSource = null,
-                            indication = if (isEggplant) null else LocalIndication.current,
+                            indication = if (interactiveEmoji) null else LocalIndication.current,
                             enabled = !item.message.deleted,
-                            onClickLabel = if (isEggplant) stringResource(Res.string.chat_eggplant_play) else null,
+                            onClickLabel = emojiClickLabel,
                             onLongClickLabel = stringResource(Res.string.chat_actions),
                             onLongClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 menuOpen = true
                             },
-                            onClick = {
-                                if (isEggplant && rapidTaps.registerTap()) {
-                                    eggplantTaps++
-                                    eggplantCoordinates?.takeIf { it.isAttached }?.let { coordinates ->
-                                        val stem = Offset(coordinates.size.width * 0.23f, coordinates.size.height * 0.20f)
-                                        onEggplantTap(coordinates.localToRoot(stem))
-                                    }
+                            onClick = onClick@{
+                                if (!interactiveEmoji || !rapidTaps.registerTap()) return@onClick
+                                if (isEggplant) eggplantTaps++
+                                val coordinates = emojiCoordinates?.takeIf { it.isAttached } ?: return@onClick
+                                if (isEggplant) {
+                                    val stem = Offset(coordinates.size.width * 0.23f, coordinates.size.height * 0.20f)
+                                    onEggplantTap(coordinates.localToRoot(stem))
+                                } else {
+                                    val center = Offset(coordinates.size.width / 2f, coordinates.size.height / 2f)
+                                    onEmojiTap(coordinates.localToRoot(center))
                                 }
                             },
                         ),
@@ -456,21 +615,28 @@ private fun MessageBubble(
                             modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp).clickable { onQuoteClick(reply.id) },
                         )
                     }
-                    if (isEggplant) {
-                        EggplantEmoji(
-                            eggplantTaps,
-                            Modifier.align(Alignment.CenterHorizontally).onGloballyPositioned { eggplantCoordinates = it },
-                        )
-                    } else {
-                        MessageBody(
-                            message = item.message,
-                            chatId = chatId,
-                            onOpenPhoto = onOpenPhoto,
-                            onLongPress = {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                menuOpen = true
-                            },
-                        )
+                    val emojiModifier =
+                        Modifier.align(Alignment.CenterHorizontally).onGloballyPositioned { emojiCoordinates = it }
+                    when {
+                        isEggplant -> {
+                            EggplantEmoji(eggplantTaps, emojiModifier)
+                        }
+
+                        emojiEffect != null -> {
+                            AnimatedEmoji(emojiEffect, emojiBurst, emojiModifier)
+                        }
+
+                        else -> {
+                            MessageBody(
+                                message = item.message,
+                                chatId = chatId,
+                                onOpenPhoto = onOpenPhoto,
+                                onLongPress = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    menuOpen = true
+                                },
+                            )
+                        }
                     }
                     if (!item.message.deleted && item.message.reactions.isNotEmpty()) {
                         val counts =

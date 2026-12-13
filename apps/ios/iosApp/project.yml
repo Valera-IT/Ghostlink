@@ -6,6 +6,7 @@ name: Ghostlink
 configs:
   Debug: debug
   Release: release
+  DevRelease: release
   Demo: debug
 options:
   bundleIdPrefix: io.github.valerait
@@ -26,7 +27,7 @@ targets:
       path: iosApp/Info.plist
       properties:
         CFBundleDisplayName: $(APP_DISPLAY_NAME)
-        CFBundleShortVersionString: "0.7.2" # x-release-please-version
+        CFBundleShortVersionString: "0.7.4" # x-release-please-version
         CFBundleVersion: "1"
         UILaunchScreen:
           UIColorName: LaunchBackground
@@ -66,7 +67,7 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           config="$SRCROOT/GoogleService-Info.plist"
-          if [ "$CONFIGURATION" = Debug ]; then config="$SRCROOT/GoogleService-Info-dev.plist"; fi
+          if [ "$CONFIGURATION" = Debug ] || [ "$CONFIGURATION" = DevRelease ]; then config="$SRCROOT/GoogleService-Info-dev.plist"; fi
           target="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/GoogleService-Info.plist"
           if [ -f "$config" ] && [ "$CONFIGURATION" != Demo ]; then cp "$config" "$target"; else rm -f "$target"; fi
       # Символы для отчётов Crashlytics, в том числе кадров Kotlin: фреймворк статический и живёт в бинарнике приложения.
@@ -101,6 +102,10 @@ targets:
         Debug:
           PRODUCT_BUNDLE_IDENTIFIER: io.github.valerait.ghostlink.dev
           APP_DISPLAY_NAME: Ghostlink Dev
+        DevRelease:
+          PRODUCT_BUNDLE_IDENTIFIER: io.github.valerait.ghostlink.dev
+          APP_DISPLAY_NAME: Ghostlink Dev
+          KOTLIN_FRAMEWORK_BUILD_TYPE: release
         Demo:
           PRODUCT_BUNDLE_IDENTIFIER: io.github.valerait.ghostlink.demo
           APP_DISPLAY_NAME: Ghostlink Demo

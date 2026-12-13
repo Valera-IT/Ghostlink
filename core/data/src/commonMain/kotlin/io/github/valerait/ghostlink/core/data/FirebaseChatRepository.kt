@@ -5,13 +5,18 @@ import dev.gitlive.firebase.firestore.DocumentSnapshot
 import dev.gitlive.firebase.firestore.FieldPath
 import dev.gitlive.firebase.firestore.FieldValue
 import dev.gitlive.firebase.firestore.FirebaseFirestore
+import dev.gitlive.firebase.firestore.FirebaseFirestoreException
+import dev.gitlive.firebase.firestore.FirestoreExceptionCode
 import dev.gitlive.firebase.firestore.Source
 import dev.gitlive.firebase.firestore.Timestamp
+import dev.gitlive.firebase.firestore.code
 import io.github.valerait.ghostlink.core.domain.repository.ChatRepository
 import io.github.valerait.ghostlink.core.firebase.ChatCreate
 import io.github.valerait.ghostlink.core.firebase.ChatDto
 import io.github.valerait.ghostlink.core.firebase.ChatPrefsDto
 import io.github.valerait.ghostlink.core.firebase.Collections
+import io.github.valerait.ghostlink.core.firebase.EmojiInteractionDto
+import io.github.valerait.ghostlink.core.firebase.EmojiInteractionWrite
 import io.github.valerait.ghostlink.core.firebase.GroupCreate
 import io.github.valerait.ghostlink.core.firebase.MessageDto
 import io.github.valerait.ghostlink.core.firebase.MessageWrite
@@ -20,22 +25,26 @@ import io.github.valerait.ghostlink.core.model.Chat
 import io.github.valerait.ghostlink.core.model.ChatId
 import io.github.valerait.ghostlink.core.model.ChatPrefs
 import io.github.valerait.ghostlink.core.model.DisappearingTimer
+import io.github.valerait.ghostlink.core.model.EmojiInteraction
 import io.github.valerait.ghostlink.core.model.GhostlinkError
 import io.github.valerait.ghostlink.core.model.Message
 import io.github.valerait.ghostlink.core.model.MessageId
 import io.github.valerait.ghostlink.core.model.ReplyTo
 import io.github.valerait.ghostlink.core.model.UserId
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.time.Duration
@@ -112,21 +121,50 @@ class FirebaseChatRepository internal constructor(
     // Метаданные нужны для подтверждения как pending-сообщения, так и пустой истории.
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeMessages(chatId: ChatId): Flow<List<Message>> =
-        messageLimits.getOrPut(chatId) { MutableStateFlow(MESSAGES_LIMIT) }.flatMapLatest { limit ->
-            messages(chatId)
-                .orderBy("sentAt", Direction.ASCENDING)
-                .limitToLast(limit)
-                .snapshots(includeMetadataChanges = true)
-                .onEach { snapshot ->
-                    if (!snapshot.metadata.isFromCache) {
-                        hasOlderMessages.getOrPut(chatId) { MutableStateFlow(false) }.value = snapshot.documents.size.toLong() >= limit
+        messageLimits
+            .getOrPut(chatId) { MutableStateFlow(MESSAGES_LIMIT) }
+            .flatMapLatest { limit ->
+                messages(chatId)
+                    .orderBy("sentAt", Direction.ASCENDING)
+                    .limitToLast(limit)
+                    .snapshots(includeMetadataChanges = true)
+                    .onEach { snapshot ->
+                        if (!snapshot.metadata.isFromCache) {
+                            hasOlderMessages.getOrPut(chatId) { MutableStateFlow(false) }.value = snapshot.documents.size.toLong() >= limit
+                        }
                     }
+                    // Пустой кэш не подтверждает, что история пуста. Оставляем последний результат до ответа сервера.
+                    .filter { !it.metadata.isFromCache || it.documents.isNotEmpty() }
+                    .map { it.documents }
+                    .retryChatListener("messages of $chatId")
+            }.combine(observeHistoryCipher(chatId)) { documents, cipher -> decodeMessages(documents, cipher) }
+            .logErrors("decoding messages of $chatId")
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun observeHistoryCipher(chatId: ChatId): Flow<ProtectedChatText?> {
+        val keys = historyKeys ?: return flowOf(null)
+        return chats
+            .document(chatId.value)
+            .snapshots
+            .map { snapshot ->
+                val owner = currentUid()?.let(::UserId)
+                val chat = snapshot.toChat()
+                if (chat?.protectedText == true && owner != null && owner in chat.members) {
+                    owner to chat.partnerId(owner)
+                } else {
+                    null
                 }
-                // Пустой кэш не подтверждает, что история пуста. Оставляем последний результат до ответа сервера.
-                .filter { !it.metadata.isFromCache || it.documents.isNotEmpty() }
-                .combine(historyKeys?.changes ?: flowOf(0L)) { qs, _ -> decodeMessages(chatId, qs.documents) }
-                .retryChatListener("messages of $chatId")
-        }
+            }.retryChatListener("history chat/$chatId")
+            .distinctUntilChanged()
+            .flatMapLatest { participants ->
+                if (participants == null) {
+                    flowOf(null)
+                } else {
+                    val (owner, peer) = participants
+                    keys.observeProtectedText(owner, peer, chatId).map { it.takeIf { currentUid() == owner.value } }.onStart { emit(null) }
+                }
+            }.onStart { emit(null) }
+    }
 
     override fun loadOlderMessages(chatId: ChatId) {
         val limit = messageLimits.getOrPut(chatId) { MutableStateFlow(MESSAGES_LIMIT) }
@@ -184,14 +222,85 @@ class FirebaseChatRepository internal constructor(
         }
     }
 
-    override fun setReaction(
+    override suspend fun setReaction(
         chatId: ChatId,
         messageId: MessageId,
         userId: UserId,
         emoji: String?,
-    ) = write("React") {
+    ) = firebaseCall {
+        val message = messages(chatId).document(messageId.value)
+        val reaction = FieldPath("reactions", userId.value)
+        val value = emoji ?: FieldValue.delete
+        val storedWithTimestamp =
+            try {
+                message.updateFields {
+                    reaction to value
+                    FieldPath("reactionUpdates", userId.value) to if (emoji == null) FieldValue.delete else FieldValue.serverTimestamp
+                }
+                true
+            } catch (error: FirebaseFirestoreException) {
+                if (error.code != FirestoreExceptionCode.PERMISSION_DENIED) throw error
+                // Older rules allow the reaction but reject the additional field used by push.
+                currentCoroutineContext().ensureActive()
+                message.updateFields { reaction to value }
+                false
+            }
+        if (storedWithTimestamp && emoji != null) push.reacted(chatId, messageId, emoji)
+    }
+
+    private fun emojiInbox(userId: UserId) =
+        db.collection(Collections.USERS).document(userId.value).collection(Collections.EMOJI_INTERACTIONS)
+
+    override fun observeEmojiInteractions(
+        chatId: ChatId,
+        userId: UserId,
+    ): Flow<List<EmojiInteraction>> =
+        emojiInbox(userId)
+            .where { "chatId" equalTo chatId.value }
+            .snapshots
+            .map { snapshot ->
+                snapshot.documents
+                    .mapNotNull { document ->
+                        val dto = document.data<EmojiInteractionDto>(ESTIMATE)
+                        val createdAt = dto.createdAt
+                        if (dto.messageId.isEmpty() || dto.senderId.isEmpty() || createdAt == null) {
+                            null
+                        } else {
+                            EmojiInteraction(document.id, MessageId(dto.messageId), UserId(dto.senderId), createdAt.instant)
+                        }
+                    }.sortedBy { it.createdAt }
+            }.retryChatListener("emoji interactions of $chatId")
+
+    override fun sendEmojiInteraction(
+        chatId: ChatId,
+        messageId: MessageId,
+        userId: UserId,
+    ) = write("Emoji interaction") {
+        val chat = chats.document(chatId.value).get().toChat() ?: return@write
+        val batch = db.batch()
+        chat.members.filter { it != userId }.forEach { recipient ->
+            batch.set(
+                emojiInbox(recipient).document,
+                EmojiInteractionWrite(chatId.value, messageId.value, userId.value, Timestamp.ServerTimestamp),
+            )
+        }
+        batch.commit()
+    }
+
+    override suspend fun acknowledgeEmojiInteraction(
+        userId: UserId,
+        interactionId: String,
+    ) = firebaseCall {
+        emojiInbox(userId).document(interactionId).delete()
+    }
+
+    override fun sendEggplantTap(
+        chatId: ChatId,
+        messageId: MessageId,
+        userId: UserId,
+    ) = write("Eggplant tap") {
         messages(chatId).document(messageId.value).updateFields {
-            FieldPath("reactions", userId.value) to (emoji ?: FieldValue.delete)
+            FieldPath("eggplantTaps", userId.value) to FieldValue.serverTimestamp
         }
     }
 
@@ -239,6 +348,8 @@ class FirebaseChatRepository internal constructor(
                 "editedAt" to FieldValue.delete
                 "attachment" to FieldValue.delete
                 "reactions" to FieldValue.delete
+                "reactionUpdates" to FieldValue.delete
+                "eggplantTaps" to FieldValue.delete
                 "deletedAt" to FieldValue.serverTimestamp
             }
         if (isLatest) {
@@ -450,25 +561,12 @@ class FirebaseChatRepository internal constructor(
         migratedChats.add(migrationId)
     }
 
-    private suspend fun decodeMessages(
-        chatId: ChatId,
+    private fun decodeMessages(
         snapshots: List<DocumentSnapshot>,
-    ): List<Message> {
-        val documents = snapshots.map { it to it.data<MessageDto>(ESTIMATE) }
-        if (documents.none { it.second.ciphertext != null }) {
-            return documents.map { (snapshot, dto) -> dto.toMessage(snapshot.id, pending = snapshot.metadata.hasPendingWrites) }
-        }
-        val cipher =
-            try {
-                val owner = currentUid()?.let(::UserId)
-                val chat = chats.document(chatId.value).get().toChat()
-                if (owner != null && chat?.protectedText == true) protectedText(chat, owner) else null
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
-            }
-        return documents.map { (snapshot, dto) ->
+        cipher: ProtectedChatText?,
+    ): List<Message> =
+        snapshots.map { snapshot ->
+            val dto = snapshot.data<MessageDto>(ESTIMATE)
             val message = dto.toMessage(snapshot.id, pending = snapshot.metadata.hasPendingWrites)
             val ciphertext = dto.ciphertext
             val content =
@@ -487,7 +585,6 @@ class FirebaseChatRepository internal constructor(
                 )
             }
         }
-    }
 
     private companion object {
         const val TAG = "Chats"

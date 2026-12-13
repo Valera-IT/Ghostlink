@@ -58,6 +58,53 @@ class RepositoriesEmulatorTest {
     fun tearDown() = scope.cancel()
 
     @Test
+    fun emojiInteractionsAreQueuedUntilRecipientAcknowledgesEachOne() =
+        emulatorTest {
+            val author = client()
+            val reader = client()
+            val authorId = author.auth.createAccount().id
+            val readerId = reader.auth.createAccount().id
+            val chat = author.chats.startChat(authorId, readerId)
+            author.chats.sendMessage(chat, authorId, "🤣")
+            val message =
+                reader.chats
+                    .observeMessages(chat)
+                    .first { messages -> messages.any { !it.pending } }
+                    .first { !it.pending }
+            author.chats.sendEmojiInteraction(chat, message.id, authorId)
+            author.chats.sendEmojiInteraction(chat, message.id, authorId)
+            val inbox = reader.chats.observeEmojiInteractions(chat, readerId)
+            val queued = inbox.first { it.size == 2 }
+            assertTrue(queued.all { it.messageId == message.id && it.senderId == authorId })
+            reader.chats.acknowledgeEmojiInteraction(readerId, queued.first().id)
+            assertEquals(queued.last().id, inbox.first { it.size == 1 }.single().id)
+            reader.chats.acknowledgeEmojiInteraction(readerId, queued.last().id)
+            inbox.first { it.isEmpty() }
+        }
+
+    @Test
+    fun reactionOnIncomingMessagePersistsForBothParticipants() =
+        emulatorTest {
+            val author = client()
+            val reader = client()
+            val authorId = author.auth.createAccount().id
+            val readerId = reader.auth.createAccount().id
+            val chat = author.chats.startChat(authorId, readerId)
+            author.chats.sendMessage(chat, authorId, "Привет")
+            val messages = reader.chats.observeMessages(chat)
+            val message = messages.first { it.isNotEmpty() }.single()
+
+            reader.chats.setReaction(chat, message.id, readerId, "🔥")
+            val expected = mapOf(readerId.value to "🔥")
+            val authorMessages = author.chats.observeMessages(chat)
+            assertEquals(expected, authorMessages.first { it.singleOrNull()?.reactions == expected }.single().reactions)
+            assertEquals(expected, messages.first { it.singleOrNull()?.reactions == expected }.single().reactions)
+
+            reader.chats.setReaction(chat, message.id, readerId, null)
+            authorMessages.first { it.singleOrNull()?.reactions?.isEmpty() == true }
+        }
+
+    @Test
     fun historyKeyCanBeRestoredOnAnotherDevice() =
         emulatorTest {
             val phone = client()
@@ -170,6 +217,16 @@ class RepositoriesEmulatorTest {
             aliceChats.editMessage(chat, original.id, "Edited privately", isLatest = false)
             bobChats.observeMessages(chat).first { list -> list.any { it.text == "Edited privately" } }
             assertEquals("", message.get().data<MessageDto>().text)
+
+            bob.db.disableNetwork()
+            try {
+                val reopenedChats = FirebaseChatRepository(bob.db, scope, historyKeys = bobKeys, currentUid = { bobId.value })
+                withTimeout(TIMEOUT) {
+                    reopenedChats.observeMessages(chat).first { list -> list.any { it.id == original.id && it.text == "Edited privately" } }
+                }
+            } finally {
+                bob.db.enableNetwork()
+            }
         }
 
     @Test

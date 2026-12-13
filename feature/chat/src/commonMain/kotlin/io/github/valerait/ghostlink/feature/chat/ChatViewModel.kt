@@ -16,6 +16,7 @@ import io.github.valerait.ghostlink.core.domain.usecase.PhotoSender
 import io.github.valerait.ghostlink.core.domain.usecase.SendMessageUseCase
 import io.github.valerait.ghostlink.core.model.ChatId
 import io.github.valerait.ghostlink.core.model.DisappearingTimer
+import io.github.valerait.ghostlink.core.model.GhostlinkError
 import io.github.valerait.ghostlink.core.model.GroupInfo
 import io.github.valerait.ghostlink.core.model.Message
 import io.github.valerait.ghostlink.core.model.MessageId
@@ -25,7 +26,10 @@ import io.github.valerait.ghostlink.core.model.User
 import io.github.valerait.ghostlink.core.model.UserId
 import io.github.valerait.ghostlink.core.ui.LocalDay
 import io.github.valerait.ghostlink.core.ui.localDay
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -37,6 +41,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
@@ -184,12 +189,50 @@ class ChatViewModel(
     private val chatId = ChatId(checkNotNull(savedStateHandle["chatId"]))
     internal val me = auth.requireUserId()
     private val visible = MutableStateFlow(false)
+    private val reactionWrites = mutableMapOf<MessageId, Job>()
+    private val reactionFailures = Channel<Unit>(Channel.CONFLATED)
+    internal val reactionErrors = reactionFailures.receiveAsFlow()
     private val replyingToId = MutableStateFlow<MessageId?>(null)
     private val editingId = MutableStateFlow<MessageId?>(null)
     private val attachedPhoto = MutableStateFlow<PhotoDraft?>(null)
     private val typing = TypingNotifier(viewModelScope) { chats.setTyping(chatId, me, it) }
 
+    private fun react(action: ChatAction.React) {
+        reactionWrites.remove(action.messageId)?.cancel()
+        val write =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    chats.setReaction(chatId, action.messageId, me, action.emoji)
+                } catch (_: GhostlinkError) {
+                    reactionFailures.trySend(Unit)
+                } finally {
+                    if (reactionWrites[action.messageId] === coroutineContext[Job]) reactionWrites.remove(action.messageId)
+                }
+            }
+        reactionWrites[action.messageId] = write
+        write.start()
+    }
+
+    internal val emojiInteractions =
+        chats
+            .observeEmojiInteractions(chatId, me)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    internal fun sendEmojiInteraction(message: Message) {
+        if (!message.pending && (message.isStandaloneEggplant() || message.localEmojiEffect(Clock.System.now()) != null)) {
+            chats.sendEmojiInteraction(chatId, message.id, me)
+        }
+    }
+
+    internal suspend fun acknowledgeEmojiInteraction(id: String) = chats.acknowledgeEmojiInteraction(me, id)
+
     fun loadOlderMessages() = chats.loadOlderMessages(chatId)
+
+    internal fun sendEggplantTap(message: Message) {
+        if (!message.pending && message.isStandaloneEggplant()) {
+            chats.sendEggplantTap(chatId, message.id, me)
+        }
+    }
 
     private val chat =
         chats
@@ -326,7 +369,7 @@ class ChatViewModel(
             }
 
             is ChatAction.React -> {
-                chats.setReaction(chatId, action.messageId, me, action.emoji)
+                react(action)
             }
 
             is ChatAction.Delete -> {

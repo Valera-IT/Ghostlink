@@ -143,6 +143,39 @@ test('group push names the group and reaches every other member', async () => {
   assert.equal(fcm[0].data.chatName, 'Друзья');
 });
 
+test('reaction push on an older group message goes only to the author', async () => {
+  const message = docs['chats/group1/messages/g1'];
+  message.sentAt = '2020-01-01T00:00:00Z';
+  message.reactions = { bob: '🔥' };
+  message.reactionUpdates = { bob: new Date().toISOString() };
+  const body = { chatId: 'group1', messageId: 'g1', reaction: '🔥' };
+
+  assert.equal((await call(body, 'bob', '/push/reaction')).body.sent, 1);
+  assert.equal((await call(body, 'bob', '/push/reaction')).body.sent, 0);
+  assert.equal((await call(body, 'carol', '/push/reaction')).body.sent, 0);
+  assert.equal((await call(body, 'mallory', '/push/reaction')).status, 404);
+  assert.deepEqual(fcm.map((push) => push.token), ['token-alice']);
+  assert.deepEqual(fcm[0].data, {
+    kind: 'reaction', chatId: 'group1', messageId: 'g1', reaction: '🔥',
+    senderId: 'bob', senderName: '', chatName: 'Друзья',
+  });
+});
+
+test('reaction push respects mute settings and ignores a removed or stale reaction', async () => {
+  const message = docs['chats/alice_bob/messages/m1'];
+  const react = async () => (await call({ chatId: 'alice_bob', messageId: 'm1', reaction: '👍' }, 'bob', '/push/reaction')).body.sent;
+  message.reactions = { bob: '👍' };
+  message.reactionUpdates = { bob: '2020-01-01T00:00:00Z' };
+  assert.equal(await react(), 0);
+  message.reactionUpdates.bob = new Date().toISOString();
+  delete message.reactions.bob;
+  assert.equal(await react(), 0);
+  message.reactions.bob = '👍';
+  docs['users/alice/chatPrefs/alice_bob'] = { muted: true };
+  assert.equal(await react(), 0);
+  assert.equal(fcm.length, 0);
+});
+
 test('push omits message text and attachment metadata', async () => {
   await call({ chatId: 'alice_bob', messageId: 'photo' });
   assert.equal(fcm[0].data.photo, undefined);

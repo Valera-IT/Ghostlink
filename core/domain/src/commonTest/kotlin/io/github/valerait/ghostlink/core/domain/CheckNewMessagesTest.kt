@@ -40,7 +40,7 @@ class CheckNewMessagesTest {
         }
 
     @Test
-    fun `old, own, read and muted messages are not reported`() =
+    fun `old and own and read and muted messages are not reported`() =
         runTest {
             val (me, chat) = meWithChat()
             backend.sendMessage(chat, bob, "давно")

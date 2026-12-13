@@ -1,28 +1,23 @@
 package io.github.valerait.ghostlink.feature.chat
 
 import io.github.valerait.ghostlink.core.model.Message
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TimeMark
-import kotlin.time.TimeSource
+import io.github.valerait.ghostlink.core.model.UserId
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 internal const val EGGPLANT = "🍆"
-private const val TAPS_TO_START = 3
-private val maxTapGap = 400.milliseconds
+private val maxRemoteTapAge = 10.seconds
 
-internal fun Message.isStandaloneEggplant(): Boolean =
-    !deleted && !protectedUnavailable && attachment == null && !attachmentExpired &&
-        text.trim().removeSuffix("\uFE0F") == EGGPLANT
+internal fun Message.isStandaloneEggplant(): Boolean = matchesStandaloneEmoji(EGGPLANT)
 
-internal class EggplantTapSequence(
-    private val clock: TimeSource = TimeSource.Monotonic,
-) {
-    private var lastTap: TimeMark? = null
-    private var taps = 0
-
-    fun registerTap(): Boolean {
-        if (lastTap?.elapsedNow()?.let { it <= maxTapGap } != true) taps = 0
-        lastTap = clock.markNow()
-        taps = (taps + 1).coerceAtMost(TAPS_TO_START)
-        return taps == TAPS_TO_START
-    }
+internal fun Sequence<Message>.latestRemoteEggplantTap(
+    me: UserId,
+    after: Instant,
+    now: Instant,
+): Instant? {
+    val cutoff = maxOf(after, now - maxRemoteTapAge)
+    return filter { it.eggplantTaps.isNotEmpty() && it.isStandaloneEggplant() && !it.isExpired(now) }
+        .flatMap { it.eggplantTaps.asSequence() }
+        .mapNotNull { (sender, time) -> time.takeIf { sender != me && it > cutoff } }
+        .maxOrNull()
 }

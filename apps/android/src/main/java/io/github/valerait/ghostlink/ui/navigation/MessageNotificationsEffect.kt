@@ -35,8 +35,14 @@ internal fun MessageNotificationsEffect(nav: NavController) {
     }
     LaunchedEffect(nav) {
         val notifications = MessageNotifications(context.applicationContext)
-        nav.currentBackStackEntryFlow.collect { entry ->
-            if (entry.destination.hasRoute<ChatRoute>()) notifications.cancel(ChatId(entry.toRoute<ChatRoute>().chatId))
+        try {
+            nav.currentBackStackEntryFlow.collect { entry ->
+                val chatId = if (entry.destination.hasRoute<ChatRoute>()) entry.toRoute<ChatRoute>().chatId else null
+                MessageNotifications.openChatId = chatId
+                if (chatId != null) notifications.cancel(ChatId(chatId))
+            }
+        } finally {
+            MessageNotifications.openChatId = null
         }
     }
 }

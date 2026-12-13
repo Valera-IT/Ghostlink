@@ -16,6 +16,7 @@ const names = new Map();
 const pushed = new Map();
 
 const MESSAGE_ID = /^[A-Za-z0-9_-]{1,128}$/;
+const REACTIONS = new Set(['👍', '❤️', '😂', '🔥', '🥰', '😢', '😮', '👏', '😁', '🙏']);
 
 export async function push({ env, user, chatId, body, token, HttpError }) {
   const messageId = body.messageId;
@@ -57,6 +58,41 @@ export async function pushCall({ env, user, chatId, body, token, HttpError }) {
   const data = { kind: 'call', chatId, callId: body.callId, senderName: sender?.name ?? '', expires: String(expires) };
   const admin = await accessToken(env, user.projectId);
   const sent = await notify(env, firestore, admin, call.callee, chatId, data, user.projectId + '/calls/' + body.callId);
+  return { sent };
+}
+
+export async function pushReaction({ env, user, chatId, body, token, HttpError }) {
+  const { messageId, reaction } = body;
+  if (typeof messageId !== 'string' || !MESSAGE_ID.test(messageId)) throw new HttpError(400, 'Bad messageId');
+  if (!REACTIONS.has(reaction)) throw new HttpError(400, 'Bad reaction');
+
+  const firestore = new Firestore(env, user.projectId);
+  const message = await firestore.get(`chats/${chatId}/messages/${messageId}`, token);
+  if (!message) throw new HttpError(404, 'No such message');
+  const now = Date.now();
+  const updatedAt = message.reactionUpdates?.[user.uid];
+  const age = now - Date.parse(updatedAt);
+  const expired = message.ttl != null && now >= Date.parse(message.sentAt) + message.ttl * 1000;
+  if (message.deletedAt || expired || message.senderId === user.uid || message.reactions?.[user.uid] !== reaction
+      || !(age >= 0 && age < MAX_MESSAGE_AGE_MS)) return { sent: 0 };
+
+  const pushKey = `${user.projectId}/reactions/${chatId}/${messageId}/${user.uid}/${updatedAt}`;
+  if (cached(pushed, pushKey)) return { sent: 0 };
+  const chat = await firestore.get(`chats/${chatId}`, token);
+  if (!chat?.members?.includes(message.senderId)) return { sent: 0 };
+  const sender = await cachedFetch(names, `${user.projectId}/${user.uid}`, () => firestore.get(`users/${user.uid}`, token));
+  const data = {
+    kind: 'reaction',
+    chatId,
+    messageId,
+    reaction,
+    senderId: user.uid,
+    senderName: sender?.name ?? '',
+    chatName: chat.type === 'group' ? (chat.name ?? '') : '',
+  };
+  const admin = await accessToken(env, user.projectId);
+  const sent = await notify(env, firestore, admin, message.senderId, chatId, data, pushKey);
+  remember(pushed, pushKey, true);
   return { sent };
 }
 

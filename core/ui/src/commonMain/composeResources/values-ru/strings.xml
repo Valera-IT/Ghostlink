@@ -64,6 +64,7 @@
     <string name="chats_remove_body">«%1$s» и переписка исчезнут только у вас. Если собеседник напишет снова, чат появится с новыми сообщениями.</string>
 
     <string name="chat_empty">Скажите привет 👋</string>
+    <string name="chat_waiting_for_history">Ожидаем историю чата. Проверьте подключение к интернету.</string>
     <string name="chat_input_hint">Сообщение</string>
     <string name="chat_reply">Ответить</string>
     <string name="chat_reply_you">Вы</string>
@@ -71,6 +72,7 @@
     <string name="chat_reply_original_unavailable">Исходное сообщение слишком старое</string>
     <string name="chat_actions">Действия с сообщением</string>
     <string name="chat_eggplant_play">Нажмите три раза, чтобы оживить баклажан</string>
+    <string name="chat_emoji_play">Нажмите три раза, чтобы оживить эмодзи</string>
     <string name="chat_copy">Копировать</string>
     <string name="chat_edit">Изменить</string>
     <string name="chat_editing">Редактирование</string>
@@ -84,6 +86,7 @@
     <string name="chat_photo">Фото</string>
     <string name="chat_photo_attach">Прикрепить фото</string>
     <string name="chat_photo_remove">Убрать фото</string>
+    <string name="chat_reaction_failed">Не удалось сохранить реакцию. Попробуйте ещё раз.</string>
     <string name="chat_photo_failed">Не удалось открыть это фото. Попробуйте другое.</string>
     <string name="chat_photo_not_sent">Не отправлено</string>
     <string name="chat_photo_retry">Повторить</string>

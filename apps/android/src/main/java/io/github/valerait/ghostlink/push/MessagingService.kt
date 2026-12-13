@@ -13,7 +13,7 @@ import io.github.valerait.ghostlink.data.settings.LanguagePreferences
 import org.koin.android.ext.android.get
 import java.util.concurrent.TimeUnit
 
-/** Push от Worker. Пока приложение на экране, уведомлений нет: новое сообщение и так видно в списке и в чате. */
+/** Push от Worker. Реакция видна в открытом чате, а вне него показывается уведомление. */
 class MessagingService : FirebaseMessagingService() {
     // Уведомление на языке, выбранном в настройках приложения, а не системы.
     override fun attachBaseContext(newBase: Context) {
@@ -25,8 +25,9 @@ class MessagingService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
-        if (get<AppLifecycle>().isForeground.value) return
         val data = message.data
+        val reactionOutsideChat = data["kind"] == "reaction" && data["chatId"] != MessageNotifications.openChatId
+        if (get<AppLifecycle>().isForeground.value && !reactionOutsideChat) return
         if (data["kind"] == "call" && !isRinging(data)) return
         MessageNotifications(this).show(data)
     }

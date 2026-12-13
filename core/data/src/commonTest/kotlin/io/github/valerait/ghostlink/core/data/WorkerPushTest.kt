@@ -47,6 +47,16 @@ class WorkerPushTest {
         }
 
     @Test
+    fun `asks the worker to push an added reaction`() =
+        runTest {
+            push().reacted(ChatId("alice_bob"), MessageId("m1"), "🔥")
+
+            val request = requests.single()
+            assertEquals("https://worker.example/push/reaction", request.url.toString())
+            assertEquals("""{"chatId":"alice_bob","messageId":"m1","reaction":"🔥"}""", request.body.toByteArray().decodeToString())
+        }
+
+    @Test
     fun `worker errors and lost network do not escape`() =
         runTest {
             status = HttpStatusCode.ServiceUnavailable

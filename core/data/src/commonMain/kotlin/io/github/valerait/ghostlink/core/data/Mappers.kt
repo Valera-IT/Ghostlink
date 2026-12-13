@@ -105,6 +105,7 @@ internal fun MessageDto.toMessage(
     protected = ciphertext != null,
     protectedUnavailable = ciphertext != null,
     reactions = reactions,
+    eggplantTaps = eggplantTaps.toInstantMap(),
 )
 
 internal fun ReplyTo.toDto() = ReplyToDto(id = id.value, senderId = senderId.value, preview = preview, photo = photo)

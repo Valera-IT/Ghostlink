@@ -65,6 +65,7 @@
     <string name="chats_remove_body">“%1$s” and the conversation will disappear only for you. If they write again, the chat will come back with the new messages.</string>
 
     <string name="chat_empty">Say hi 👋</string>
+    <string name="chat_waiting_for_history">Waiting for chat history. Check your connection.</string>
     <string name="chat_input_hint">Message</string>
     <string name="chat_reply">Reply</string>
     <string name="chat_reply_you">You</string>
@@ -72,6 +73,7 @@
     <string name="chat_reply_original_unavailable">The original message is too old</string>
     <string name="chat_actions">Message actions</string>
     <string name="chat_eggplant_play">Tap three times to animate the eggplant</string>
+    <string name="chat_emoji_play">Tap three times to animate the emoji</string>
     <string name="chat_copy">Copy</string>
     <string name="chat_edit">Edit</string>
     <string name="chat_editing">Editing</string>
@@ -85,6 +87,7 @@
     <string name="chat_photo">Photo</string>
     <string name="chat_photo_attach">Attach a photo</string>
     <string name="chat_photo_remove">Remove the photo</string>
+    <string name="chat_reaction_failed">Couldn’t save the reaction. Try again.</string>
     <string name="chat_photo_failed">Couldn't open this photo. Try another one.</string>
     <string name="chat_photo_not_sent">Not sent</string>
     <string name="chat_photo_retry">Retry</string>
